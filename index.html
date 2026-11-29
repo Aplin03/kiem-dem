@@ -42,10 +42,17 @@
   .sh-head{display:flex;justify-content:flex-start;align-items:flex-start;gap:10px}
   .sh-head #shClose{flex:none}
   .sh-code{font-size:19px;font-weight:700;color:var(--brand)}
-  /* Chọn hướng đi khi sang cây kế tiếp */
-  .dir-wrap{margin-top:10px}
-  .seg4{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
-  .seg4 button{background:#fff;color:var(--fg);border:2px solid var(--line);border-radius:10px;min-height:44px;font-size:14px;font-weight:600;padding:4px}
+  /* Chọn hướng đi khi sang cây kế tiếp — chip thu gọn + popover */
+  .dir-wrap{margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .dir-chip{display:inline-flex;align-items:center;gap:6px;background:#fff;color:var(--fg);border:1.5px solid var(--line);border-radius:999px;padding:6px 12px;min-height:36px;font-weight:600;font-size:14px}
+  .dir-chip:hover,.dir-chip:focus-visible{border-color:var(--brand);background:var(--soft)}
+  .dir-chip .caret{color:var(--muted);font-size:12px;margin-left:2px}
+  .dir-pop-back{position:fixed;inset:0;background:#0006;z-index:3500;display:flex;align-items:flex-end;justify-content:center}
+  .dir-pop-back[hidden]{display:none}
+  .dir-pop{background:#fff;width:100%;max-width:460px;border-radius:14px 14px 0 0;padding:14px 16px;padding-bottom:max(14px, env(safe-area-inset-bottom));box-shadow:0 -4px 14px #0003}
+  .dir-pop h3{margin:0 0 8px;font-size:14px;color:var(--brand);text-transform:uppercase;letter-spacing:.3px}
+  .seg4{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+  .seg4 button{background:#fff;color:var(--fg);border:2px solid var(--line);border-radius:10px;min-height:48px;font-size:14px;font-weight:600;padding:4px}
   .seg4 button[aria-pressed="true"]{border-color:var(--brand);background:var(--soft);box-shadow:inset 0 0 0 2px var(--brand)}
   .sh-sub{font-size:13px;color:var(--muted)}
   .st-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
@@ -73,6 +80,20 @@
   #toast{position:fixed;left:50%;bottom:22%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;z-index:4000;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
   #toast.show{opacity:1}
   #toast.bad{background:#b00}
+  /* Ảnh thực tế của cây */
+  .photo-row{display:flex;align-items:flex-start;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .photo-row .ph-btn{position:relative;min-height:40px;padding:6px 12px;font-size:14px;flex:0 0 auto}
+  .photo-row .ph-badge{background:#fff;color:var(--brand);border-radius:999px;padding:1px 6px;font-size:12px;margin-left:4px;font-weight:700}
+  .photo-thumbs{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+  .photo-thumbs figure{position:relative;margin:0;width:64px;height:64px;cursor:pointer}
+  .photo-thumbs img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+  .photo-thumbs figure[data-busy]::after{content:"…";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#fffd;border-radius:8px;font-size:22px;color:var(--muted)}
+  .pv-back{position:fixed;inset:0;background:#000d;z-index:4500;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px}
+  .pv-back[hidden]{display:none}
+  .pv-back img{max-width:100%;max-height:78vh;border-radius:8px;background:#222}
+  .pv-bar{display:flex;gap:8px;margin-top:10px}
+  .pv-bar button{min-height:44px;padding:8px 14px;font-size:14px}
+  .pv-meta{color:#fff;font-size:13px;margin-bottom:8px;text-align:center}
   .plot-lbl{background:#ffffffd9;border:1px solid var(--brand);color:var(--brand);font-weight:700;font-size:12px;padding:1px 6px;box-shadow:none}
   .plot-lbl::before{display:none}
   #empty{position:absolute;inset:0;z-index:600;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;gap:12px}
@@ -127,13 +148,10 @@
     <label for="shNote" class="muted">Ghi chú (tuỳ chọn)</label>
     <input id="shNote" placeholder="VD: nghiêng, gốc bị mối…" autocomplete="off">
     <div class="dir-wrap">
-      <span class="muted">Hướng đi khi sang cây kế tiếp:</span>
-      <div class="seg4" id="dirSeg" role="group" aria-label="Hướng đi khi sang cây kế tiếp">
-        <button type="button" data-dir="lr" aria-pressed="true">→ Trái→Phải</button>
-        <button type="button" data-dir="rl" aria-pressed="false">← Phải→Trái</button>
-        <button type="button" data-dir="tb" aria-pressed="false">↓ Trên→Xuống</button>
-        <button type="button" data-dir="bt" aria-pressed="false">↑ Dưới→Lên</button>
-      </div>
+      <span class="muted">Hướng đi:</span>
+      <button type="button" class="dir-chip" id="dirChip" aria-haspopup="dialog" aria-label="Đổi hướng đi khi sang cây kế tiếp">
+        <span id="dirChipText">→ Trái→Phải</span><span class="caret" aria-hidden="true">▾</span>
+      </button>
     </div>
     <div class="row2">
       <button class="ghost" id="shPrev">← Cây trước</button>
@@ -142,6 +160,11 @@
     <div class="row2">
       <button class="ghost" id="shMove">✥ Dời vị trí</button>
       <button class="ghost" id="shClear">↺ Bỏ kết quả</button>
+    </div>
+    <div class="photo-row">
+      <button type="button" class="ghost ph-btn" id="shPhoto" aria-label="Chụp ảnh thực tế của cây">📷 Chụp ảnh<span class="ph-badge" id="shPhotoBadge" hidden>0</span></button>
+      <input type="file" id="shPhotoInput" accept="image/*" capture="environment" hidden>
+      <div class="photo-thumbs" id="shThumbs" aria-label="Ảnh đã chụp"></div>
     </div>
     <label class="chk"><input type="checkbox" id="autoNext" checked> Tự sang cây kế tiếp sau khi chọn tình trạng</label>
   </section>
@@ -239,6 +262,29 @@
     </div>
   </div>
 
+  <!-- Trình xem ảnh to -->
+  <div class="pv-back" id="pvBack" hidden>
+    <div class="pv-meta" id="pvMeta"></div>
+    <img id="pvImg" alt="Ảnh thực tế của cây">
+    <div class="pv-bar">
+      <button class="ghost" id="pvClose" style="background:#fff">Đóng</button>
+      <button id="pvDel" style="background:#b00">🗑 Xoá ảnh này</button>
+    </div>
+  </div>
+
+  <!-- Popover chọn hướng đi -->
+  <div class="dir-pop-back" id="dirPopBack" hidden>
+    <div class="dir-pop" role="dialog" aria-modal="true" aria-labelledby="dirPopTitle">
+      <h3 id="dirPopTitle">Hướng đi khi sang cây kế tiếp</h3>
+      <div class="seg4" id="dirSeg" role="group" aria-label="Hướng đi">
+        <button type="button" data-dir="lr" aria-pressed="true">→ Trái→Phải</button>
+        <button type="button" data-dir="rl" aria-pressed="false">← Phải→Trái</button>
+        <button type="button" data-dir="tb" aria-pressed="false">↓ Trên→Xuống</button>
+        <button type="button" data-dir="bt" aria-pressed="false">↑ Dưới→Lên</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -281,9 +327,50 @@ const today = () => { const d = new Date(), p = n => String(n).padStart(2,"0"); 
 const nowIso = () => { const d = new Date(), p = n => String(n).padStart(2,"0"); return today() + "T" + p(d.getHours()) + ":" + p(d.getMinutes()); };
 
 // ---------- IndexedDB (lưu bền trên điện thoại) ----------
-function idb(){ return new Promise((res, rej)=>{ const r = indexedDB.open("kiemdem", 1); r.onupgradeneeded = ()=>r.result.createObjectStore("kv"); r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error); }); }
+// v1: kv — cấu hình + SURVEY + ADDED + FACILITIES
+// v2: + photos — Blob ảnh thực tế, keyPath "key"; index by_ma_cay
+function idb(){
+  return new Promise((res, rej)=>{
+    const r = indexedDB.open("kiemdem", 2);
+    r.onupgradeneeded = e => {
+      const db = r.result;
+      if(e.oldVersion < 1) db.createObjectStore("kv");
+      if(e.oldVersion < 2){
+        const s = db.createObjectStore("photos", {keyPath:"key"});
+        s.createIndex("by_ma_cay", "ma_cay", {unique:false});
+      }
+    };
+    r.onsuccess = ()=>res(r.result);
+    r.onerror = ()=>rej(r.error);
+  });
+}
 async function dbGet(k){ try{ const db = await idb(); return await new Promise(r=>{ const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = ()=>r(q.result); q.onerror = ()=>r(null); }); }catch{ return null; } }
 async function dbSet(k, v){ const db = await idb(); return new Promise((res, rej)=>{ const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = res; tx.onerror = ()=>rej(tx.error); }); }
+// --- photos store ---
+async function photoPut(rec){ const db = await idb(); return new Promise((res, rej)=>{ const tx = db.transaction("photos", "readwrite"); tx.objectStore("photos").put(rec); tx.oncomplete = res; tx.onerror = ()=>rej(tx.error); }); }
+async function photoDel(key){ const db = await idb(); return new Promise((res, rej)=>{ const tx = db.transaction("photos", "readwrite"); tx.objectStore("photos").delete(key); tx.oncomplete = res; tx.onerror = ()=>rej(tx.error); }); }
+async function photoListFor(maCay){
+  const db = await idb();
+  return new Promise((res)=>{
+    const out = [], idx = db.transaction("photos").objectStore("photos").index("by_ma_cay");
+    idx.openCursor(IDBKeyRange.only(maCay)).onsuccess = e => { const c = e.target.result; if(c){ out.push(c.value); c.continue(); } else res(out.sort((a,b)=>a.ord-b.ord)); };
+  });
+}
+async function photoCountAll(){ const db = await idb(); return new Promise(r=>{ const q = db.transaction("photos").objectStore("photos").count(); q.onsuccess = ()=>r(q.result || 0); q.onerror = ()=>r(0); }); }
+async function photoDelForMaCayList(list){
+  if(!list.length) return 0;
+  const db = await idb(), set = new Set(list);
+  return new Promise(res=>{
+    let n = 0;
+    const tx = db.transaction("photos", "readwrite"), idx = tx.objectStore("photos").index("by_ma_cay");
+    idx.openCursor().onsuccess = e => {
+      const c = e.target.result;
+      if(c){ if(set.has(c.value.ma_cay)){ c.delete(); n++; } c.continue(); }
+    };
+    tx.oncomplete = ()=>res(n);
+    tx.onerror = ()=>res(n);
+  });
+}
 let saveTimer = null;
 function saveSurvey(){   // gộp các lần bấm liên tiếp, ghi trong ~0,3 giây
   dirty++; clearTimeout(saveTimer);
@@ -608,7 +695,7 @@ function selectTree(code, pan){
   if(pan) MAP.panTo(v.m.getLatLng());
   renderSheet();
 }
-function closeSheet(){ const old = SEL; SEL = null; if(old) restyle(old); $("#sheet").hidden = true; setMode(""); MAP.invalidateSize(); }
+function closeSheet(){ const old = SEL; SEL = null; if(old) restyle(old); $("#sheet").hidden = true; setMode(""); MAP.invalidateSize(); revokeThumbUrls(); }
 function renderSheet(){
   const v = TIDX.get(SEL); if(!v){ closeSheet(); return; }
   const s = SURVEY[SEL], t = v.t;
@@ -626,6 +713,7 @@ function renderSheet(){
   document.querySelectorAll("#dirSeg button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.dir === surveyDir ? "true" : "false"));
   const wasHidden = $("#sheet").hidden;
   $("#sheet").hidden = false;
+  renderThumbs();
   // Khung cây mở ra làm bản đồ thấp lại → tính lại kích thước rồi đưa cây vào giữa
   if(wasHidden) setTimeout(()=>{ MAP.invalidateSize({pan:false}); MAP.setView(v.m.getLatLng(), Math.max(MAP.getZoom(), 19), {animate:false}); }, 60);
 }
@@ -641,6 +729,7 @@ const DIR_CMP = {
 };
 const DIR_ARROW = {lr:"→", rl:"←", tb:"↓", bt:"↑"};
 const DIR_BACK  = {lr:"←", rl:"→", tb:"↑", bt:"↓"};
+const DIR_LABEL = {lr:"→ Trái→Phải", rl:"← Phải→Trái", tb:"↓ Trên→Xuống", bt:"↑ Dưới→Lên"};
 let _ordCache = {};   // "plot|dir" → danh sách cây đã sắp xếp theo hướng
 function orderedList(plot){
   const key = plot + "|" + surveyDir;
@@ -657,9 +746,104 @@ function setDir(dir){
   if(!DIR_CMP[dir]) return;
   surveyDir = dir; dbSet("dir", dir);
   document.querySelectorAll("#dirSeg button").forEach(b=>b.setAttribute("aria-pressed", b.dataset.dir === dir ? "true" : "false"));
+  const chipTxt = $("#dirChipText"); if(chipTxt) chipTxt.textContent = DIR_LABEL[dir] || DIR_LABEL.lr;
   if(SEL && !$("#sheet").hidden) renderSheet();
 }
-$("#dirSeg").addEventListener("click", e=>{ const b = e.target.closest("button[data-dir]"); if(b) setDir(b.dataset.dir); });
+$("#dirSeg").addEventListener("click", e=>{
+  const b = e.target.closest("button[data-dir]"); if(!b) return;
+  setDir(b.dataset.dir);
+  $("#dirPopBack").hidden = true;
+});
+$("#dirChip").addEventListener("click", ()=>{ $("#dirPopBack").hidden = false; });
+$("#dirPopBack").addEventListener("click", e=>{ if(e.target.id === "dirPopBack") $("#dirPopBack").hidden = true; });
+document.addEventListener("keydown", e=>{ if(e.key === "Escape" && !$("#dirPopBack").hidden) $("#dirPopBack").hidden = true; });
+// ---------- Ảnh thực tế của cây (tuỳ chọn, max 5) ----------
+const PHOTO_MAX = 5, PHOTO_MAX_SIDE = 1600, PHOTO_QUALITY = 0.8;
+let _thumbUrls = [];   // ObjectURL đang hiển thị (thumbs + viewer) → revoke khi đóng
+let _pvList = [], _pvIdx = 0, _pvMaCay = "";
+function revokeThumbUrls(){ _thumbUrls.forEach(u=>{ try{ URL.revokeObjectURL(u); }catch{} }); _thumbUrls = []; }
+async function compressImage(file){
+  let bmp;
+  try{ bmp = await createImageBitmap(file, {imageOrientation:"from-image"}); }
+  catch{ throw new Error('Không đọc được ảnh "' + file.name + '" (ảnh HEIC của iPhone chưa hỗ trợ — chuyển sang JPG)'); }
+  const k = Math.min(1, PHOTO_MAX_SIDE / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close && bmp.close();
+  return await new Promise((res, rej)=>c.toBlob(b=>b ? res(b) : rej(new Error("nén ảnh thất bại")), "image/jpeg", PHOTO_QUALITY));
+}
+function photoStamp(){
+  const d = new Date(), p = n => String(n).padStart(2,"0");
+  return d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + "_" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+async function renderThumbs(){
+  revokeThumbUrls();
+  const box = $("#shThumbs"), badge = $("#shPhotoBadge"), btn = $("#shPhoto");
+  if(!SEL){ box.innerHTML = ""; badge.hidden = true; return; }
+  const list = await photoListFor(SEL);
+  badge.textContent = list.length;
+  badge.hidden = list.length === 0;
+  btn.disabled = list.length >= PHOTO_MAX;
+  btn.firstChild.nodeValue = list.length >= PHOTO_MAX ? "📷 Đã đủ " + PHOTO_MAX + " ảnh" : "📷 Chụp ảnh";
+  box.innerHTML = list.map((p, i)=>{
+    const u = URL.createObjectURL(p.blob); _thumbUrls.push(u);
+    return `<figure data-i="${i}" data-key="${esc(p.key)}" tabindex="0" role="button" aria-label="Xem ảnh ${i+1}"><img src="${u}" alt="Ảnh ${i+1} của cây ${esc(SEL)}"></figure>`;
+  }).join("");
+}
+$("#shPhoto").addEventListener("click", ()=>{
+  if(!SEL){ toast("Chưa chọn cây", true); return; }
+  const inp = $("#shPhotoInput"); inp.value = ""; inp.click();
+});
+$("#shPhotoInput").addEventListener("change", async e=>{
+  const f = e.target.files && e.target.files[0]; if(!f || !SEL) return;
+  const v = TIDX.get(SEL); if(!v){ toast("Cây không còn", true); return; }
+  const existing = await photoListFor(SEL);
+  if(existing.length >= PHOTO_MAX){ toast("Tối đa " + PHOTO_MAX + " ảnh / cây", true); return; }
+  toast("Đang nén ảnh…");
+  try{
+    const blob = await compressImage(f);
+    const at = photoStamp();
+    const ord = (existing.at(-1)?.ord ?? 0) + 1;
+    const key = SEL + "__" + at + "__" + String(ord).padStart(2,"0");
+    await photoPut({key, ma_cay: SEL, plot: v.plot, at, ord, blob, size: blob.size});
+    await renderThumbs();
+    toast("Đã lưu ảnh (" + Math.round(blob.size/1024) + " KB)");
+  }catch(err){ toast(err.message || "Lỗi lưu ảnh", true); }
+});
+$("#shThumbs").addEventListener("click", e=>{
+  const fig = e.target.closest("figure[data-i]"); if(!fig) return;
+  openPhotoViewer(+fig.dataset.i);
+});
+$("#shThumbs").addEventListener("keydown", e=>{
+  if(e.key !== "Enter" && e.key !== " ") return;
+  const fig = e.target.closest("figure[data-i]"); if(!fig) return;
+  e.preventDefault(); openPhotoViewer(+fig.dataset.i);
+});
+async function openPhotoViewer(i){
+  _pvList = await photoListFor(SEL); _pvIdx = i; _pvMaCay = SEL;
+  if(!_pvList[i]) return;
+  showPv();
+  $("#pvBack").hidden = false;
+}
+function showPv(){
+  const p = _pvList[_pvIdx]; if(!p){ $("#pvBack").hidden = true; return; }
+  const u = URL.createObjectURL(p.blob); _thumbUrls.push(u);
+  $("#pvImg").src = u;
+  $("#pvMeta").textContent = p.ma_cay + " · " + (_pvIdx+1) + "/" + _pvList.length + " · " + Math.round(p.size/1024) + " KB";
+}
+$("#pvClose").onclick = ()=>{ $("#pvBack").hidden = true; };
+$("#pvDel").onclick = async ()=>{
+  const p = _pvList[_pvIdx]; if(!p) return;
+  await photoDel(p.key);
+  _pvList.splice(_pvIdx, 1);
+  if(_pvIdx >= _pvList.length) _pvIdx = _pvList.length - 1;
+  if(SEL === _pvMaCay) await renderThumbs();
+  if(_pvList.length === 0){ $("#pvBack").hidden = true; toast("Đã xoá ảnh"); return; }
+  showPv(); toast("Đã xoá ảnh");
+};
+document.addEventListener("keydown", e=>{ if(e.key === "Escape" && !$("#pvBack").hidden) $("#pvBack").hidden = true; });
+
 function setStatus(st){
   const v = TIDX.get(SEL); if(!v) return;
   const prev = SURVEY[SEL] || {};
@@ -821,8 +1005,8 @@ $("#tileDl").onclick = async ()=>{
 // ---------- xuất CSV đúng định dạng "Import cây từ CSV" của tool ----------
 // Cột bắt buộc: ma_cay, plot_code, cay_trong, row, col, lat, lng, giong, ngay_trong, trang_thai
 // Cây chưa kiểm: trang_thai để TRỐNG → tool giữ trạng thái cũ. Cây "không có cây": không xuất dòng.
-function buildCsv(plotCodes){
-  const head = ["ma_cay","plot_code","cay_trong","row","col","lat","lng","giong","ngay_trong","trang_thai","ngay_kiem","nguoi_kiem","ghi_chu","da_kiem"];
+function buildCsv(plotCodes, photoCount){
+  const head = ["ma_cay","plot_code","cay_trong","row","col","lat","lng","giong","ngay_trong","trang_thai","ngay_kiem","nguoi_kiem","ghi_chu","da_kiem","so_anh"];
   const e = v => { const s = v == null ? "" : String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s; };
   const rows = []; let skipped = 0;
   for(const code of plotCodes){
@@ -832,7 +1016,8 @@ function buildCsv(plotCodes){
       if(s && s.st === "khong_co"){ skipped++; continue; }
       const [lat, lng] = posOf(t);
       rows.push([t.ma_cay, code, t.cay_trong || DATA.plots[code]?.cay_trong || "", t.row, t.col, lat, lng, t.giong, t.ngay_trong,
-                 s ? s.st : "", s ? s.at.slice(0,10) : "", s ? (s.by || $("#nameIn").value.trim()) : "", s ? s.note : "", s ? 1 : 0].map(e).join(","));
+                 s ? s.st : "", s ? s.at.slice(0,10) : "", s ? (s.by || $("#nameIn").value.trim()) : "", s ? s.note : "", s ? 1 : 0,
+                 photoCount[t.ma_cay] || 0].map(e).join(","));
     }
   }
   return {text: "﻿" + head.join(",") + "\r\n" + rows.join("\r\n") + "\r\n", n: rows.length, skipped};
@@ -840,22 +1025,79 @@ function buildCsv(plotCodes){
 function fileName(scope){ const n = ($("#nameIn").value.trim() || "").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/đ/gi,"d").replace(/[^A-Za-z0-9]+/g,"");
   return "kiemdem_" + scope + "_" + today().replace(/-/g,"") + (n ? "_" + n : "") + ".csv"; }
 function surveyedPlots(){ return [...new Set(Object.keys(SURVEY).map(k=>TIDX.get(k)?.plot).filter(Boolean))]; }
+// Lấy toàn bộ ảnh cho danh sách lô → Map<ma_cay, [photoRec]>; cây "không có" bỏ (khớp buildCsv)
+async function collectPhotosForPlots(plotCodes){
+  const map = new Map(), db = await idb();
+  const want = new Set();
+  for(const code of plotCodes){
+    for(const t of [...(DATA.trees[code] || []), ...ADDED.filter(a=>a.plot === code)]){
+      const s = SURVEY[t.ma_cay];
+      if(s && s.st === "khong_co") continue;
+      want.add(t.ma_cay);
+    }
+  }
+  if(!want.size) return map;
+  await new Promise(res=>{
+    const cur = db.transaction("photos").objectStore("photos").openCursor();
+    cur.onsuccess = e => { const c = e.target.result; if(c){ if(want.has(c.value.ma_cay)){ (map.get(c.value.ma_cay) || map.set(c.value.ma_cay, []).get(c.value.ma_cay)).push(c.value); } c.continue(); } else res(); };
+    cur.onerror = ()=>res();
+  });
+  for(const arr of map.values()) arr.sort((a,b)=>a.ord-b.ord);
+  return map;
+}
+// Tên file ảnh: <plot>_<ma_cay>_<YYYYMMDD_HHMMSS>_<N>.jpg (sortable + nhận diện lô ngay trong tên)
+function photoFileName(p, nth){ return p.plot + "_" + p.ma_cay + "_" + p.at + "_" + String(nth).padStart(2,"0") + ".jpg"; }
 async function doExport(scope, share){
   if(!DATA){ toast("Chưa mở bản đồ", true); return; }
   const codes = scope === "cur" ? [CUR] : surveyedPlots();
   if(!codes.length){ toast("Chưa kiểm cây nào", true); return; }
-  const {text, n, skipped} = buildCsv(codes);
-  const name = fileName(scope === "cur" ? CUR : "TATCA"), file = new File([text], name, {type:"text/csv"});
+  const photoMap = await collectPhotosForPlots(codes);
+  const count = {}; let photoTotal = 0;
+  for(const [k, arr] of photoMap){ count[k] = arr.length; photoTotal += arr.length; }
+  const {text, n, skipped} = buildCsv(codes, count);
+  const csvName = fileName(scope === "cur" ? CUR : "TATCA"), csvFile = new File([text], csvName, {type:"text/csv"});
+  // Xây danh sách File ảnh (đánh lại số thứ tự theo ma_cay)
+  const photoFiles = [];
+  const photoKeysByMaCay = new Map();   // ma_cay → [keys đã đưa vào share]
+  for(const [maCay, arr] of photoMap){
+    const keys = [];
+    arr.forEach((p, i)=>{ photoFiles.push(new File([p.blob], photoFileName(p, i+1), {type:"image/jpeg"})); keys.push(p.key); });
+    photoKeysByMaCay.set(maCay, keys);
+  }
+
+  let shared = false;
   if(share){
-    if(navigator.canShare && navigator.canShare({files:[file]})){
-      try{ await navigator.share({files:[file], title:name}); }catch(e){ if(e.name !== "AbortError") toast("Không chia sẻ được: " + e.message, true); return; }
+    // Gộp CSV + ảnh vào 1 lần chia sẻ (user chọn Zalo/Drive/email → mọi file đi cùng)
+    const bundle = photoFiles.length ? [csvFile, ...photoFiles] : [csvFile];
+    if(navigator.canShare && navigator.canShare({files:bundle})){
+      try{ await navigator.share({files:bundle, title:csvName}); shared = true; }
+      catch(e){ if(e.name !== "AbortError") toast("Không chia sẻ được: " + e.message, true); return; }
+    }else if(photoFiles.length && navigator.canShare && navigator.canShare({files:[csvFile]})){
+      // Thiết bị chỉ cho share CSV, không share được ảnh kèm → share CSV, cảnh báo ảnh
+      try{ await navigator.share({files:[csvFile], title:csvName}); shared = false; }
+      catch(e){ if(e.name !== "AbortError") toast("Không chia sẻ được: " + e.message, true); return; }
+      toast("Đã chia sẻ CSV. Máy không chia sẻ được " + photoFiles.length + " ảnh — giữ lại trong máy.", true);
     }else{ toast("Máy không hỗ trợ chia sẻ file — dùng nút Xuất CSV", true); return; }
   }else{
-    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    // Tải CSV về máy; ảnh KHÔNG tự tải (sẽ gộp vào lần Chia sẻ)
+    const a = document.createElement("a"); a.href = URL.createObjectURL(csvFile); a.download = csvName; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
   }
+
+  // Auto-xoá ảnh của cây đã export THÀNH CÔNG + ảnh nằm trong bundle đã chia sẻ
+  let deletedPhotos = 0;
+  if(shared && photoFiles.length){
+    deletedPhotos = await photoDelForMaCayList([...photoKeysByMaCay.keys()]);
+    if(SEL && photoKeysByMaCay.has(SEL)) await renderThumbs();
+  }
+
   lastExport = nowIso(); dirty = 0; await dbSet("lastExport", lastExport); await dbSet("dirty", 0);
-  toast("Đã xuất " + name + " — " + n + " cây" + (skipped ? ", bỏ " + skipped + " cây không có" : ""));
+  const warn = (share && photoTotal && !shared) || (!share && photoTotal);
+  const msg = "Đã xuất " + csvName + " — " + n + " cây"
+    + (skipped ? ", bỏ " + skipped + " cây không có" : "")
+    + (deletedPhotos ? " · gửi " + deletedPhotos + " ảnh (đã xoá khỏi máy)" : "")
+    + (warn ? ". Còn " + photoTotal + " ảnh — dùng nút Chia sẻ để gửi kèm" : "");
+  toast(msg, !!warn);
   updateMenu();
 }
 $("#expCur").onclick = ()=>doExport("cur", false);
