@@ -32,6 +32,9 @@
   .fab{position:absolute;right:10px;z-index:500;display:flex;flex-direction:column;gap:8px}
   .fab button{width:52px;height:52px;padding:0;border-radius:50%;font-size:20px;box-shadow:0 2px 8px #0004;background:#fff;color:var(--brand);border:1.5px solid var(--brand)}
   .fab button.on{background:var(--brand);color:#fff}
+  .fab-items{display:flex;flex-direction:column;gap:8px}
+  .fab.collapsed .fab-items{display:none}
+  #fabToggle{background:var(--brand);color:#fff;border-color:var(--brand)}
   #modeBar{position:absolute;left:10px;right:72px;top:10px;z-index:500;background:#fff8e1;border:1.5px solid #f0c040;border-radius:10px;padding:8px 10px;font-size:14px;display:flex;gap:8px;align-items:center}
   #modeBar[hidden]{display:none}
   #modeBar button{min-height:36px;padding:4px 10px;font-size:13px}
@@ -122,13 +125,16 @@
   <div id="mapWrap">
     <div id="map" role="application" aria-label="Bản đồ cây"></div>
     <div id="modeBar" role="status" hidden><span id="modeTxt"></span><button class="ghost" id="modeCancel">Huỷ</button></div>
-    <div class="fab" style="top:10px">
-      <button id="locBtn" aria-label="Về vị trí của tôi" title="Về vị trí của tôi">◎</button>
-      <button id="followBtn" aria-label="Bám theo vị trí của tôi" aria-pressed="false" title="Bám theo vị trí">➤</button>
-      <button id="satBtn" aria-label="Bật/tắt ảnh vệ tinh" aria-pressed="false" title="Ảnh vệ tinh">🛰</button>
-      <button id="facLayerBtn" aria-label="Ẩn/hiện CSHT" aria-pressed="true" title="Ẩn/hiện CSHT">🏭</button>
-      <button id="addBtn" aria-label="Thêm cây mới" title="Thêm cây">＋</button>
-      <button id="addFacBtn" aria-label="Thêm CSHT" title="Thêm CSHT (kho/giếng)">★</button>
+    <div class="fab" id="fab" style="top:10px">
+      <button id="fabToggle" aria-label="Thu gọn / mở rộng thanh công cụ" aria-expanded="true" title="Thu gọn / mở rộng">☰</button>
+      <div class="fab-items" id="fabItems">
+        <button id="locBtn" aria-label="Về vị trí của tôi" title="Về vị trí của tôi">◎</button>
+        <button id="followBtn" aria-label="Bám theo vị trí của tôi" aria-pressed="false" title="Bám theo vị trí">➤</button>
+        <button id="satBtn" aria-label="Bật/tắt ảnh vệ tinh" aria-pressed="false" title="Ảnh vệ tinh">🛰</button>
+        <button id="facLayerBtn" aria-label="Ẩn/hiện CSHT" aria-pressed="true" title="Ẩn/hiện CSHT">🏭</button>
+        <button id="addBtn" aria-label="Thêm cây mới" title="Thêm cây">＋</button>
+        <button id="addFacBtn" aria-label="Thêm CSHT" title="Thêm CSHT (kho/giếng)">★</button>
+      </div>
     </div>
     <div id="gpsMsg" aria-live="polite"></div>
     <div id="empty">
@@ -757,6 +763,18 @@ $("#dirSeg").addEventListener("click", e=>{
 $("#dirChip").addEventListener("click", ()=>{ $("#dirPopBack").hidden = false; });
 $("#dirPopBack").addEventListener("click", e=>{ if(e.target.id === "dirPopBack") $("#dirPopBack").hidden = true; });
 document.addEventListener("keydown", e=>{ if(e.key === "Escape" && !$("#dirPopBack").hidden) $("#dirPopBack").hidden = true; });
+
+// ---------- Thanh công cụ bên phải: gập / mở để đỡ che bản đồ ----------
+function setFab(open){
+  const fab = $("#fab");
+  fab.classList.toggle("collapsed", !open);
+  $("#fabToggle").textContent = open ? "✕" : "☰";
+  $("#fabToggle").setAttribute("aria-expanded", open ? "true" : "false");
+}
+$("#fabToggle").addEventListener("click", ()=>{
+  const open = $("#fab").classList.contains("collapsed");   // đang đóng → mở
+  setFab(open); dbSet("fabOpen", open);
+});
 // ---------- Ảnh thực tế của cây (tuỳ chọn, max 5) ----------
 const PHOTO_MAX = 5, PHOTO_MAX_SIDE = 1600, PHOTO_QUALITY = 0.8;
 let _thumbUrls = [];   // ObjectURL đang hiển thị (thumbs + viewer) → revoke khi đóng
@@ -1186,6 +1204,7 @@ window.addEventListener("beforeunload", e=>{ if(dirty > 0 && Object.keys(SURVEY)
   const facOn = await dbGet("facLayer"); if(facOn === false) setFacLayer(false);
   $("#nameIn").value = await dbGet("name") || "";
   setDir(await dbGet("dir") || "lr");
+  setFab(await dbGet("fabOpen") !== false);
   buildMap(true);
   if(await dbGet("sat")) setSat(true);
   startGps();
