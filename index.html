@@ -240,11 +240,11 @@
       <h3>3. Xuất kết quả (CSV cho tool)</h3>
       <div class="muted" id="expInfo"></div>
       <div class="btns" style="margin-top:6px">
-        <button id="expCur">⬇ Xuất CSV lô đang xem</button>
-        <button class="ghost" id="expAll">⬇ Xuất CSV tất cả lô đã kiểm</button>
-        <button class="ghost" id="shareCur">↗ Chia sẻ CSV lô đang xem (Zalo, OneDrive…)</button>
+        <button id="expCur">⬇ Xuất lô đang xem</button>
+        <button class="ghost" id="expAll">⬇ Xuất tất cả lô đã kiểm</button>
+        <button class="ghost" id="shareCur">↗ Chia sẻ lô đang xem (Zalo, OneDrive…)</button>
       </div>
-      <div class="muted" style="margin-top:6px">Trên máy tính: tool → tab <b>Thiết lập lô</b> → <b>Import cây từ CSV</b> → chọn file này. Nên bấm <b>Tạo backup</b> (tab Cài đặt) trước khi Import.</div>
+      <div class="muted" style="margin-top:6px">Có ảnh thực tế → xuất <b>.zip</b> (gồm 1 file .csv + các ảnh). Không có ảnh → xuất <b>.csv</b> gọn. Trên máy tính: giải nén zip (nếu có), tool → tab <b>Thiết lập lô</b> → <b>Import cây từ CSV</b> → chọn file .csv. Nên <b>Tạo backup</b> (tab Cài đặt) trước khi Import.</div>
 
       <h3>3b. Xuất CSHT (facilities.csv)</h3>
       <div class="muted" id="facExpInfo"></div>
@@ -1065,6 +1065,43 @@ async function collectPhotosForPlots(plotCodes){
 }
 // Tên file ảnh: <plot>_<ma_cay>_<YYYYMMDD_HHMMSS>_<N>.jpg (sortable + nhận diện lô ngay trong tên)
 function photoFileName(p, nth){ return p.plot + "_" + p.ma_cay + "_" + p.at + "_" + String(nth).padStart(2,"0") + ".jpg"; }
+// ---------- ZIP inline (phương pháp STORE, ảnh JPEG đã nén → không mất compression) ----------
+function _crc32(buf){
+  let t = _crc32._t;
+  if(!t){ t = _crc32._t = new Uint32Array(256);
+    for(let n=0; n<256; n++){ let c = n; for(let k=0; k<8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } }
+  let c = 0xffffffff;
+  for(let i=0; i<buf.length; i++) c = t[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+async function buildZip(files){   // files: [{name, data: Uint8Array}]
+  const enc = new TextEncoder(), parts = [], cdParts = [];
+  let offset = 0, cdSize = 0;
+  for(const f of files){
+    const nm = enc.encode(f.name), d = f.data, crc = _crc32(d), sz = d.length;
+    const lfh = new DataView(new ArrayBuffer(30));
+    lfh.setUint32(0, 0x04034b50, true); lfh.setUint16(4, 20, true); lfh.setUint16(6, 0x0800, true);
+    lfh.setUint16(8, 0, true); lfh.setUint16(10, 0, true); lfh.setUint16(12, 0, true);
+    lfh.setUint32(14, crc, true); lfh.setUint32(18, sz, true); lfh.setUint32(22, sz, true);
+    lfh.setUint16(26, nm.length, true); lfh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lfh.buffer), nm, d);
+    const cdr = new DataView(new ArrayBuffer(46));
+    cdr.setUint32(0, 0x02014b50, true); cdr.setUint16(4, 20, true); cdr.setUint16(6, 20, true); cdr.setUint16(8, 0x0800, true);
+    cdr.setUint16(10, 0, true); cdr.setUint16(12, 0, true); cdr.setUint16(14, 0, true);
+    cdr.setUint32(16, crc, true); cdr.setUint32(20, sz, true); cdr.setUint32(24, sz, true);
+    cdr.setUint16(28, nm.length, true); cdr.setUint16(30, 0, true); cdr.setUint16(32, 0, true);
+    cdr.setUint16(34, 0, true); cdr.setUint16(36, 0, true); cdr.setUint32(38, 0, true);
+    cdr.setUint32(42, offset, true);
+    cdParts.push(new Uint8Array(cdr.buffer), nm);
+    offset += 30 + nm.length + sz;
+    cdSize += 46 + nm.length;
+  }
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0, 0x06054b50, true); eocd.setUint16(4, 0, true); eocd.setUint16(6, 0, true);
+  eocd.setUint16(8, files.length, true); eocd.setUint16(10, files.length, true);
+  eocd.setUint32(12, cdSize, true); eocd.setUint32(16, offset, true); eocd.setUint16(20, 0, true);
+  return new Blob([...parts, ...cdParts, new Uint8Array(eocd.buffer)], {type:"application/zip"});
+}
 async function doExport(scope, share){
   if(!DATA){ toast("Chưa mở bản đồ", true); return; }
   const codes = scope === "cur" ? [CUR] : surveyedPlots();
@@ -1073,49 +1110,55 @@ async function doExport(scope, share){
   const count = {}; let photoTotal = 0;
   for(const [k, arr] of photoMap){ count[k] = arr.length; photoTotal += arr.length; }
   const {text, n, skipped} = buildCsv(codes, count);
-  const csvName = fileName(scope === "cur" ? CUR : "TATCA"), csvFile = new File([text], csvName, {type:"text/csv"});
-  // Xây danh sách File ảnh (đánh lại số thứ tự theo ma_cay)
-  const photoFiles = [];
-  const photoKeysByMaCay = new Map();   // ma_cay → [keys đã đưa vào share]
-  for(const [maCay, arr] of photoMap){
-    const keys = [];
-    arr.forEach((p, i)=>{ photoFiles.push(new File([p.blob], photoFileName(p, i+1), {type:"image/jpeg"})); keys.push(p.key); });
-    photoKeysByMaCay.set(maCay, keys);
-  }
-
-  let shared = false;
-  if(share){
-    // Gộp CSV + ảnh vào 1 lần chia sẻ (user chọn Zalo/Drive/email → mọi file đi cùng)
-    const bundle = photoFiles.length ? [csvFile, ...photoFiles] : [csvFile];
-    if(navigator.canShare && navigator.canShare({files:bundle})){
-      try{ await navigator.share({files:bundle, title:csvName}); shared = true; }
-      catch(e){ if(e.name !== "AbortError") toast("Không chia sẻ được: " + e.message, true); return; }
-    }else if(photoFiles.length && navigator.canShare && navigator.canShare({files:[csvFile]})){
-      // Thiết bị chỉ cho share CSV, không share được ảnh kèm → share CSV, cảnh báo ảnh
-      try{ await navigator.share({files:[csvFile], title:csvName}); shared = false; }
-      catch(e){ if(e.name !== "AbortError") toast("Không chia sẻ được: " + e.message, true); return; }
-      toast("Đã chia sẻ CSV. Máy không chia sẻ được " + photoFiles.length + " ảnh — giữ lại trong máy.", true);
-    }else{ toast("Máy không hỗ trợ chia sẻ file — dùng nút Xuất CSV", true); return; }
+  const csvName = fileName(scope === "cur" ? CUR : "TATCA");
+  // Nếu có ảnh → gộp CSV + ảnh vào 1 file ZIP duy nhất.
+  // Nếu không có ảnh → xuất CSV y như cũ (nhẹ hơn, tool đọc trực tiếp).
+  let outFile, outName;
+  const maCayListForDel = [];
+  if(photoTotal){
+    toast("Đang gói ZIP…");
+    const zipFiles = [{name: csvName, data: new TextEncoder().encode(text)}];
+    for(const [maCay, arr] of photoMap){
+      for(let i=0; i<arr.length; i++){
+        const buf = await arr[i].blob.arrayBuffer();
+        zipFiles.push({name: photoFileName(arr[i], i+1), data: new Uint8Array(buf)});
+      }
+      maCayListForDel.push(maCay);
+    }
+    const zipBlob = await buildZip(zipFiles);
+    outName = csvName.replace(/\.csv$/, ".zip");
+    outFile = new File([zipBlob], outName, {type:"application/zip"});
   }else{
-    // Tải CSV về máy; ảnh KHÔNG tự tải (sẽ gộp vào lần Chia sẻ)
-    const a = document.createElement("a"); a.href = URL.createObjectURL(csvFile); a.download = csvName; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+    outFile = new File([text], csvName, {type:"text/csv"});
+    outName = csvName;
   }
 
-  // Auto-xoá ảnh của cây đã export THÀNH CÔNG + ảnh nằm trong bundle đã chia sẻ
+  let transferred = false;
+  if(share){
+    if(navigator.canShare && navigator.canShare({files:[outFile]})){
+      try{ await navigator.share({files:[outFile], title:outName}); transferred = true; }
+      catch(e){ if(e.name !== "AbortError") toast("Không chia sẻ được: " + e.message, true); return; }
+    }else{ toast("Máy không hỗ trợ chia sẻ file — dùng nút Xuất", true); return; }
+  }else{
+    const a = document.createElement("a"); a.href = URL.createObjectURL(outFile); a.download = outName; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+    transferred = true;   // trình duyệt đã nhận lệnh tải; user đã có file trong bundle
+  }
+
+  // Auto-xoá ảnh khi file ZIP đã rời khỏi máy (share thành công hoặc tải xong)
   let deletedPhotos = 0;
-  if(shared && photoFiles.length){
-    deletedPhotos = await photoDelForMaCayList([...photoKeysByMaCay.keys()]);
-    if(SEL && photoKeysByMaCay.has(SEL)) await renderThumbs();
+  if(transferred && maCayListForDel.length){
+    deletedPhotos = await photoDelForMaCayList(maCayListForDel);
+    if(SEL && photoMap.has(SEL)) await renderThumbs();
   }
 
   lastExport = nowIso(); dirty = 0; await dbSet("lastExport", lastExport); await dbSet("dirty", 0);
-  const warn = (share && photoTotal && !shared) || (!share && photoTotal);
-  const msg = "Đã xuất " + csvName + " — " + n + " cây"
+  const sizeMB = (outFile.size / 1048576);
+  const msg = "Đã xuất " + outName + " (" + (sizeMB >= 1 ? sizeMB.toFixed(1) + " MB" : Math.round(outFile.size/1024) + " KB") + ")"
+    + " — " + n + " cây"
     + (skipped ? ", bỏ " + skipped + " cây không có" : "")
-    + (deletedPhotos ? " · gửi " + deletedPhotos + " ảnh (đã xoá khỏi máy)" : "")
-    + (warn ? ". Còn " + photoTotal + " ảnh — dùng nút Chia sẻ để gửi kèm" : "");
-  toast(msg, !!warn);
+    + (deletedPhotos ? " · gộp " + deletedPhotos + " ảnh (đã xoá khỏi máy)" : "");
+  toast(msg);
   updateMenu();
 }
 $("#expCur").onclick = ()=>doExport("cur", false);
