@@ -97,6 +97,20 @@
   .pv-bar{display:flex;gap:8px;margin-top:10px}
   .pv-bar button{min-height:44px;padding:8px 14px;font-size:14px}
   .pv-meta{color:#fff;font-size:13px;margin-bottom:8px;text-align:center}
+  /* Chỉnh lô: sửa ranh + sinh lại cây */
+  .ed-vtx{background:transparent !important;border:0 !important}
+  .ed-vtx .dot{width:26px;height:26px;border-radius:50%;background:#fff;border:3px solid #ff6b00;box-shadow:0 2px 6px #0007}
+  .ed-mid{background:transparent !important;border:0 !important}
+  .ed-mid .dot{width:18px;height:18px;border-radius:50%;background:#ff6b00cc;border:2px dashed #fff}
+  #editSheet{background:#fff;border-top:2px solid #ff6b00;padding:10px 12px;padding-bottom:max(10px, env(safe-area-inset-bottom));box-shadow:0 -4px 14px #0002;max-height:52vh;overflow:auto}
+  #editSheet[hidden]{display:none}
+  #editSheet .ed-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  #editSheet .ed-title{font-weight:700;color:#ff6b00;font-size:16px;flex:1}
+  #editSheet .ed-info{color:var(--muted);font-size:13px;margin-bottom:6px}
+  #editSheet .ed-count{color:#0b6a3b;font-weight:700}
+  #editSheet .ed-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+  #editSheet .ed-row.ed-3{grid-template-columns:1fr 1fr auto}
+  #editSheet label{font-size:12px;color:var(--muted)}
   .plot-lbl{background:#ffffffd9;border:1px solid var(--brand);color:var(--brand);font-weight:700;font-size:12px;padding:1px 6px;box-shadow:none}
   .plot-lbl::before{display:none}
   #empty{position:absolute;inset:0;z-index:600;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;gap:12px}
@@ -259,12 +273,53 @@
       <div class="btns" style="margin-top:6px"><button class="ghost" id="tileDl">🛰 Tải ảnh vệ tinh khu vực nông trường</button></div>
       <div class="muted" id="tileInfo" aria-live="polite"></div>
 
+      <h3>5. Chỉnh lô (ranh + mật độ)</h3>
+      <div class="muted">Đổi ranh lô + khoảng cách cây. Khi "Sinh lại": TOÀN BỘ kết quả kiểm đếm + ảnh + cây thêm mới của lô đó bị XOÁ sạch.</div>
+      <div class="btns" style="margin-top:6px"><button class="ghost" id="editPlotBtn" style="color:#ff6b00;border-color:#ff6b00">✏ Chỉnh ranh + sinh lại cây lô đang xem</button></div>
+
       <h3>Chú thích màu</h3>
       <div class="legend" id="legend"></div>
 
       <h3>Dữ liệu trên máy</h3>
       <div class="btns"><button class="ghost" id="wipe" style="color:#b00;border-color:#b00">🗑 Xoá kết quả kiểm đếm trên máy</button></div>
       <div class="muted" style="margin-top:4px">Chỉ xoá sau khi đã xuất file và Import vào tool. Bấm 2 lần để xác nhận.</div>
+    </div>
+  </div>
+
+  <!-- Chỉnh lô: ranh + sinh lại cây -->
+  <section id="editSheet" hidden aria-labelledby="edTitle">
+    <div class="ed-head">
+      <div class="ed-title" id="edTitle">Chỉnh lô …</div>
+      <button class="ghost" id="edCancel" style="min-height:40px">Huỷ</button>
+    </div>
+    <div class="ed-info">
+      Kéo chấm cam để dời đỉnh ranh · chạm chấm nhỏ giữa cạnh để thêm đỉnh · chạm 2 lần vào đỉnh để bỏ.
+      Xem trước: <span class="ed-count" id="edCount">—</span>
+    </div>
+    <div class="ed-row">
+      <span><label for="edSr">Khoảng cách hàng (m)</label><input type="number" id="edSr" value="8" step="0.1" min="0.5" inputmode="decimal"></span>
+      <span><label for="edSc">Khoảng cách cây (m)</label><input type="number" id="edSc" value="8" step="0.1" min="0.5" inputmode="decimal"></span>
+    </div>
+    <div class="ed-row ed-3">
+      <span><label for="edRot">Góc xoay hàng (°, 0 = Bắc)</label><input type="number" id="edRot" value="0" step="1" inputmode="numeric"></span>
+      <span><label>&nbsp;</label><button class="ghost" id="edAuto" style="width:100%;min-height:40px">Auto góc</button></span>
+      <span><label>&nbsp;</label><button class="ghost" id="edReset" style="min-height:40px" title="Trở về ranh gốc">↺</button></span>
+    </div>
+    <div class="row2" style="margin-top:10px">
+      <button class="ghost" id="edCancel2">Huỷ</button>
+      <button id="edSave" style="background:#ff6b00">💾 Lưu + sinh lại cây</button>
+    </div>
+  </section>
+
+  <!-- Hộp xác nhận chung (thay cho confirm()) -->
+  <div class="dlg-back" id="cfBack" hidden>
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="cfTitle" style="max-width:420px;border-radius:14px">
+      <h2 id="cfTitle">Xác nhận</h2>
+      <div id="cfBody" class="muted" style="font-size:14px;color:var(--fg);line-height:1.5;white-space:pre-line"></div>
+      <div class="row2" style="margin-top:12px">
+        <button class="ghost" id="cfNo">Huỷ</button>
+        <button id="cfYes" style="background:#b00">Đồng ý</button>
+      </div>
     </div>
   </div>
 
@@ -775,6 +830,220 @@ $("#fabToggle").addEventListener("click", ()=>{
   const open = $("#fab").classList.contains("collapsed");   // đang đóng → mở
   setFab(open); dbSet("fabOpen", open);
 });
+
+// ---------- Hộp xác nhận (thay confirm()) ----------
+function confirmBox(title, body){
+  return new Promise(res=>{
+    $("#cfTitle").textContent = title; $("#cfBody").textContent = body;
+    $("#cfBack").hidden = false;
+    const yes = ()=>{ cleanup(); res(true); };
+    const no = ()=>{ cleanup(); res(false); };
+    const bg = e => { if(e.target.id === "cfBack") no(); };
+    const esc = e => { if(e.key === "Escape") no(); };
+    function cleanup(){
+      $("#cfBack").hidden = true;
+      $("#cfYes").removeEventListener("click", yes);
+      $("#cfNo").removeEventListener("click", no);
+      $("#cfBack").removeEventListener("click", bg);
+      document.removeEventListener("keydown", esc);
+    }
+    $("#cfYes").addEventListener("click", yes);
+    $("#cfNo").addEventListener("click", no);
+    $("#cfBack").addEventListener("click", bg);
+    document.addEventListener("keydown", esc);
+  });
+}
+
+// ---------- Chỉnh lô: sửa ranh + sinh lại cây ----------
+const EARTH_R = 6378137;
+function makeProj(refLat, refLng){
+  const cosL = Math.cos(refLat * Math.PI/180);
+  return {
+    toM: (lat, lng) => [(lng-refLng)*(Math.PI/180)*EARTH_R*cosL, (lat-refLat)*(Math.PI/180)*EARTH_R],
+    fromM: (x, y) => [refLat + (y/EARTH_R)*(180/Math.PI), refLng + (x/(EARTH_R*cosL))*(180/Math.PI)]
+  };
+}
+// Ray casting trên toạ độ geo (đủ chính xác cho lô < vài km)
+function pointInPolygon(lat, lng, poly){
+  let inside = false;
+  for(let i=0, j=poly.length-1; i<poly.length; j=i++){
+    const [latI, lngI] = poly[i], [latJ, lngJ] = poly[j];
+    if(((lngI > lng) !== (lngJ > lng)) && (lat < (latJ-latI) * (lng-lngI) / ((lngJ-lngI) || 1e-12) + latI)) inside = !inside;
+  }
+  return inside;
+}
+function autoAngle(poly){
+  const {toM} = makeProj(poly[0][0], poly[0][1]);
+  const pts = poly.map(([a,b]) => toM(a,b));
+  let bestLen = 0, bestAng = 0;
+  for(let i=0; i<pts.length; i++){
+    const j = (i+1) % pts.length;
+    const dx = pts[j][0]-pts[i][0], dy = pts[j][1]-pts[i][1], L = Math.hypot(dx,dy);
+    if(L > bestLen){ bestLen = L; let a = Math.atan2(dx,dy)*180/Math.PI; if(a<0) a+=180; if(a>=180) a-=180; bestAng = a; }
+  }
+  return Math.round(bestAng * 10) / 10;
+}
+function regenGrid(poly, sr, sc, rotDeg, plotCode){
+  let cLat = 0, cLng = 0; for(const [a,b] of poly){ cLat+=a; cLng+=b; } cLat/=poly.length; cLng/=poly.length;
+  const {toM, fromM} = makeProj(cLat, cLng);
+  const polyM = poly.map(([a,b]) => toM(a,b));
+  const th = -rotDeg * Math.PI/180, cs = Math.cos(th), sn = Math.sin(th);
+  const rot = polyM.map(([x,y]) => [x*cs - y*sn, x*sn + y*cs]);
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for(const [x,y] of rot){ if(x<minX)minX=x; if(y<minY)minY=y; if(x>maxX)maxX=x; if(y>maxY)maxY=y; }
+  const x0 = minX - sc, x1 = maxX + sc, y0 = minY - sr, y1 = maxY + sr;
+  const nRows = Math.floor((y1-y0)/sr) + 1, nCols = Math.floor((x1-x0)/sc) + 1;
+  if(nRows * nCols > 20000) return null;   // chặn pathological grid
+  const th2 = rotDeg * Math.PI/180, cs2 = Math.cos(th2), sn2 = Math.sin(th2);
+  const out = [];
+  for(let i=0; i<nRows; i++){
+    const yR = y1 - i*sr;
+    for(let j=0; j<nCols; j++){
+      const xR = x0 + j*sc;
+      const xM = xR*cs2 - yR*sn2, yM = xR*sn2 + yR*cs2;
+      const [lat, lng] = fromM(xM, yM);
+      if(pointInPolygon(lat, lng, poly)){
+        const rr = String(i+1).padStart(2,"0"), cc = String(j+1).padStart(2,"0");
+        out.push({ma_cay: plotCode + "-R" + rr + "C" + cc, row: i+1, col: j+1, lat, lng});
+      }
+    }
+  }
+  return out;
+}
+
+let EDIT = null;
+let _edPrevT = null;
+function edScheduleP(){ clearTimeout(_edPrevT); _edPrevT = setTimeout(edPreview, 250); }
+function edRedraw(){
+  if(!EDIT) return;
+  EDIT.vMarks.forEach(m => MAP.removeLayer(m)); EDIT.vMarks = [];
+  EDIT.midMarks.forEach(m => MAP.removeLayer(m)); EDIT.midMarks = [];
+  const vIcon = L.divIcon({className:"ed-vtx", html:'<div class="dot"></div>', iconSize:[26,26], iconAnchor:[13,13]});
+  const mIcon = L.divIcon({className:"ed-mid", html:'<div class="dot"></div>', iconSize:[18,18], iconAnchor:[9,9]});
+  const poly = EDIT.polygon;
+  for(let i=0; i<poly.length; i++){
+    const m = L.marker(poly[i], {icon:vIcon, draggable:true, keyboard:false}).addTo(MAP);
+    m._idx = i;
+    m.on("drag", e => { EDIT.polygon[m._idx] = [e.latlng.lat, e.latlng.lng]; EDIT.polyLayer.setLatLngs(EDIT.polygon); edUpdateMids(); edScheduleP(); });
+    m.on("dblclick", async ()=>{
+      if(EDIT.polygon.length <= 3){ toast("Ranh lô phải có ≥ 3 đỉnh", true); return; }
+      EDIT.polygon.splice(m._idx, 1);
+      EDIT.polyLayer.setLatLngs(EDIT.polygon);
+      edRedraw(); edScheduleP();
+    });
+    EDIT.vMarks.push(m);
+  }
+  edUpdateMids();
+}
+function edUpdateMids(){
+  if(!EDIT) return;
+  EDIT.midMarks.forEach(m => MAP.removeLayer(m)); EDIT.midMarks = [];
+  const mIcon = L.divIcon({className:"ed-mid", html:'<div class="dot"></div>', iconSize:[18,18], iconAnchor:[9,9]});
+  const poly = EDIT.polygon;
+  for(let i=0; i<poly.length; i++){
+    const j = (i+1) % poly.length;
+    const mid = [(poly[i][0]+poly[j][0])/2, (poly[i][1]+poly[j][1])/2];
+    const mm = L.marker(mid, {icon:mIcon, keyboard:false}).addTo(MAP);
+    mm._insertAt = j;
+    mm.on("click", ()=>{
+      EDIT.polygon.splice(mm._insertAt, 0, mid);
+      EDIT.polyLayer.setLatLngs(EDIT.polygon);
+      edRedraw(); edScheduleP();
+    });
+    EDIT.midMarks.push(mm);
+  }
+}
+function edPreview(){
+  if(!EDIT) return;
+  const sr = parseFloat($("#edSr").value), sc = parseFloat($("#edSc").value), rot = parseFloat($("#edRot").value) || 0;
+  EDIT.prevLayer.clearLayers();
+  if(!(sr > 0 && sc > 0)){ $("#edCount").textContent = "—"; return; }
+  const trees = regenGrid(EDIT.polygon, sr, sc, rot, EDIT.plot);
+  if(trees === null){ $("#edCount").textContent = "quá nhiều (>20.000) — tăng khoảng cách"; return; }
+  for(const t of trees){
+    L.circleMarker([t.lat, t.lng], {radius:3, color:"#0b6a3b", fillColor:"#2ecc71", fillOpacity:0.85, weight:1, interactive:false}).addTo(EDIT.prevLayer);
+  }
+  EDIT._lastTrees = trees;
+  $("#edCount").textContent = trees.length + " cây";
+}
+function edClose(){
+  if(!EDIT) return;
+  EDIT.vMarks.forEach(m => MAP.removeLayer(m));
+  EDIT.midMarks.forEach(m => MAP.removeLayer(m));
+  MAP.removeLayer(EDIT.polyLayer);
+  MAP.removeLayer(EDIT.prevLayer);
+  EDIT = null;
+  $("#editSheet").hidden = true;
+  buildMap(false);   // phục hồi hiển thị cây/ranh lô gốc
+}
+async function edOpen(code){
+  if(EDIT) edClose();
+  if(!DATA || !DATA.plots[code] || DATA.plots[code].polygon.length < 3){ toast("Lô chưa có ranh — chọn lô hợp lệ", true); return; }
+  closeSheet();
+  $("#menuBack").hidden = true;
+  const p = DATA.plots[code];
+  EDIT = {
+    plot: code,
+    origPolygon: p.polygon.map(x => [...x]),
+    polygon: p.polygon.map(x => [...x]),
+    vMarks: [], midMarks: [],
+    polyLayer: L.polygon(p.polygon, {color:"#ff6b00", weight:3, fillOpacity:0.08, interactive:false}).addTo(MAP),
+    prevLayer: L.layerGroup().addTo(MAP),
+    _lastTrees: null
+  };
+  // Ẩn cây lô gốc để nhìn rõ preview (giữ ranh gốc màu xanh bên dưới làm tham chiếu)
+  for(const [ma, v] of TIDX){ if(v.plot === code) LAYER_TREES.removeLayer(v.m); }
+  $("#edTitle").textContent = "Chỉnh lô " + code;
+  edRedraw();
+  MAP.fitBounds(p.polygon, {padding:[40,40]});
+  edScheduleP();
+}
+$("#editPlotBtn").addEventListener("click", ()=>{
+  if(!CUR){ toast("Chưa chọn lô", true); return; }
+  edOpen(CUR);
+});
+$("#edCancel").onclick = edClose;
+$("#edCancel2").onclick = edClose;
+$("#edReset").onclick = ()=>{
+  if(!EDIT) return;
+  EDIT.polygon = EDIT.origPolygon.map(x => [...x]);
+  EDIT.polyLayer.setLatLngs(EDIT.polygon);
+  edRedraw(); edScheduleP();
+  toast("Đã trả ranh về gốc");
+};
+$("#edAuto").onclick = ()=>{ if(!EDIT) return; $("#edRot").value = autoAngle(EDIT.polygon); edScheduleP(); };
+["edSr","edSc","edRot"].forEach(id => $("#"+id).addEventListener("input", edScheduleP));
+$("#edSave").onclick = async ()=>{
+  if(!EDIT) return;
+  const sr = parseFloat($("#edSr").value), sc = parseFloat($("#edSc").value), rot = parseFloat($("#edRot").value) || 0;
+  if(!(sr > 0 && sc > 0)){ toast("Khoảng cách phải > 0", true); return; }
+  if(EDIT.polygon.length < 3){ toast("Ranh lô ≥ 3 đỉnh", true); return; }
+  const code = EDIT.plot;
+  const newTrees = EDIT._lastTrees && EDIT._lastTrees.length ? EDIT._lastTrees : regenGrid(EDIT.polygon, sr, sc, rot, code);
+  if(!newTrees || !newTrees.length){ toast("Không sinh được cây nào — chỉnh spacing/ranh", true); return; }
+  // Đếm thứ sẽ xoá
+  const toWipe = new Set();
+  for(const t of (DATA.trees[code] || [])) toWipe.add(t.ma_cay);
+  const addedHere = ADDED.filter(a => a.plot === code);
+  for(const a of addedHere) toWipe.add(a.ma_cay);
+  const surveyCount = [...toWipe].filter(m => SURVEY[m]).length;
+  const ok = await confirmBox("Sinh lại cây lô " + code,
+    "Sẽ tạo " + newTrees.length + " cây mới.\nViệc này XOÁ:\n· " + (DATA.trees[code]||[]).length + " cây trong lô\n· " + addedHere.length + " cây đã thêm mới\n· " + surveyCount + " kết quả kiểm đếm\n· ảnh của các cây trên\n\nKhông đảo ngược được. Tiếp tục?");
+  if(!ok) return;
+  // Thi hành
+  for(const ma of toWipe) delete SURVEY[ma];
+  ADDED = ADDED.filter(a => a.plot !== code);
+  await photoDelForMaCayList([...toWipe]);
+  const cayTrong = DATA.plots[code].cay_trong || "";
+  DATA.plots[code] = {...DATA.plots[code], polygon: EDIT.polygon.map(x => [...x])};
+  DATA.trees[code] = newTrees.map(t => ({ma_cay:t.ma_cay, row:t.row, col:t.col, lat:t.lat, lng:t.lng, cay_trong:cayTrong, giong:"", ngay_trong:"", tool:""}));
+  await dbSet("data", DATA); await dbSet("survey", SURVEY); await dbSet("added", ADDED);
+  dirty = 1; await dbSet("dirty", dirty);
+  edClose();
+  updateProgress();
+  toast("Lô " + code + ": sinh lại " + newTrees.length + " cây");
+};
+document.addEventListener("keydown", e=>{ if(e.key === "Escape" && EDIT) edClose(); });
 // ---------- Ảnh thực tế của cây (tuỳ chọn, max 5) ----------
 const PHOTO_MAX = 5, PHOTO_MAX_SIDE = 1600, PHOTO_QUALITY = 0.8;
 let _thumbUrls = [];   // ObjectURL đang hiển thị (thumbs + viewer) → revoke khi đóng
