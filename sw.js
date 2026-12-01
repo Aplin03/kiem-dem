@@ -2,11 +2,11 @@
 //  - "app"  : file của app (HTML, Leaflet, icon) → lấy từ cache trước, có mạng thì cập nhật ngầm
 //  - "tiles": ô ảnh vệ tinh đã xem / đã tải sẵn → lấy từ cache, không có mới tải mạng
 // Đổi số phiên bản khi sửa app để điện thoại nhận bản mới.
-const APP_CACHE = "kiemdem-app-v13";
+const APP_CACHE = "kiemdem-app-v14";
 const TILE_CACHE = "kiemdem-tiles-v1";
 // Không đưa "./" vào: một số server trả 404 cho thư mục → cả bước cài thất bại.
 const APP_FILES = [
-  "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png",
+  "./index.html", "./sinh_luoi.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png",
   "./leaflet/leaflet.js", "./leaflet/leaflet.css",
   "./leaflet/images/layers.png", "./leaflet/images/layers-2x.png",
   "./leaflet/images/marker-icon.png", "./leaflet/images/marker-icon-2x.png", "./leaflet/images/marker-shadow.png",

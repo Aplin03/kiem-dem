@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sinh lưới — NTBP (nhận KML / plots.csv / trees.csv, sửa, xuất lại)</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+  :root { --brand:#0b6a3b; --accent:#ff6b00; --del:#b00020; --warn:#f0d089; --line:#ddd; --soft:#f0f8f3; --muted:#666; --fg:#222; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100vh;overflow:hidden;font-family:Segoe UI,system-ui,sans-serif;color:var(--fg)}
+  body{display:flex}
+  #side{width:420px;min-width:380px;max-width:48vw;padding:12px;overflow-y:auto;border-right:1px solid var(--line);background:#fafafa}
+  #map{flex:1;position:relative}
+  #map.erase-click{cursor:crosshair}
+  #map.erase-box{cursor:crosshair}
+  #boxRect{position:absolute;border:2px dashed var(--del);background:rgba(176,0,32,.1);pointer-events:none;z-index:500;display:none}
+  h2,h3{margin:.3em 0}
+  h2{color:var(--brand);font-size:18px}
+  .sect-title{font-size:12px;color:var(--muted);margin-top:14px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
+  label{font-size:12px;color:var(--muted);display:block;margin-top:8px}
+  input,select,button{font-size:14px;padding:7px 9px;border-radius:6px;font-family:inherit}
+  input,select{border:1px solid var(--line);width:100%;background:#fff}
+  button{background:var(--brand);color:#fff;border:0;cursor:pointer;padding:8px 12px;min-height:36px}
+  button.ghost{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+  button.warn{background:#fff;color:#b00;border:1px solid #b00}
+  button.danger{background:var(--del);color:#fff;border:0}
+  button.active{background:var(--accent);color:#fff;border:1px solid var(--accent)}
+  button:disabled{opacity:.4;cursor:default}
+  .row{display:flex;gap:6px;align-items:center}
+  .row>*{flex:1}
+  .row.cols2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .row.cols3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+  .plots-list{max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;background:#fff;margin-top:4px}
+  .plot-item{padding:7px 9px;border-bottom:1px solid #eee;cursor:pointer;font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:6px}
+  .plot-item:hover{background:var(--soft)}
+  .plot-item.on{background:var(--brand);color:#fff}
+  .plot-item .area{font-size:11px;opacity:.75}
+  .plot-item .badge{font-size:11px;background:var(--accent);color:#fff;border-radius:10px;padding:1px 7px;font-weight:700}
+  .plot-item.on .badge{background:#fff;color:var(--accent)}
+  .plot-item .nobadge{font-size:11px;color:#aaa}
+  .note{background:#fff6e5;border:1px solid var(--warn);border-radius:6px;padding:8px;font-size:12px;margin:8px 0;line-height:1.45}
+  .note.err{background:#fdecec;border-color:#f3b4b4;color:#8a1010}
+  .stats{background:var(--soft);border-radius:6px;padding:8px;font-size:13px;margin:8px 0;line-height:1.5}
+  .stats b{color:var(--brand)}
+  .stats .del{color:var(--del)}
+  #drop{border:2px dashed #aaa;border-radius:8px;padding:16px;text-align:center;color:var(--muted);font-size:13px;cursor:pointer;background:#fff}
+  #drop.hover{border-color:var(--brand);background:var(--soft);color:var(--brand)}
+  details{margin-top:8px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+  summary{cursor:pointer;font-size:13px;font-weight:600;padding:4px 0}
+  .leaflet-tooltip-plot{background:rgba(255,255,255,.9);border:1px solid var(--brand);font-weight:700;font-size:12px;padding:1px 6px}
+  .total{background:var(--brand);color:#fff;border-radius:6px;padding:8px 10px;font-size:13px;margin-top:8px;display:flex;justify-content:space-between;align-items:center}
+  .mode-banner{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--del);color:#fff;padding:6px 14px;border-radius:20px;font-size:13px;z-index:600;display:none;box-shadow:0 2px 8px #0005}
+  .mode-banner.show{display:block}
+  #toast{position:fixed;left:50%;bottom:20%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:4000;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+  #toast.show{opacity:1}
+  #toast.bad{background:#b00}
+  .ed-vtx{background:transparent !important;border:0 !important}
+  .ed-vtx .dot{width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--accent);box-shadow:0 2px 5px #0005}
+  .ed-mid{background:transparent !important;border:0 !important}
+  .ed-mid .dot{width:16px;height:16px;border-radius:50%;background:#ff6b00cc;border:2px dashed #fff}
+  .back-link{font-size:13px;color:var(--brand);text-decoration:none;padding:4px 0;display:inline-block}
+  .back-link:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+
+<div id="side">
+  <h2>🌳 Sinh lưới NTBP</h2>
+  <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Nhận <b>KML</b> hoặc <b>plots.csv + trees.csv</b> (từ app kiểm cây / Tool NTBP), sửa ranh lô + mật độ, xuất lại cùng định dạng để Import vào app / tool.</div>
+  <a href="index.html" class="back-link">← Về app kiểm cây</a>
+
+  <div class="sect-title">1. Nhận file</div>
+  <div id="drop">Kéo-thả hoặc chạm để chọn<br><b>KML</b> · <b>plots.csv</b> · <b>trees.csv</b> (có thể chọn nhiều cùng lúc)</div>
+  <input id="fileInput" type="file" accept=".kml,.xml,.csv,.txt" multiple hidden>
+  <div id="loadInfo" class="muted" style="font-size:12px;margin-top:4px"></div>
+
+  <div class="sect-title">2. Danh sách lô</div>
+  <div id="plotsList" class="plots-list"><div style="padding:8px;color:var(--muted);font-size:12px">Chưa có lô. Nhận file trước.</div></div>
+  <div id="totalBox" class="total" hidden>
+    <span>Tổng: <b id="totalPlots">0</b> lô · giữ <b id="totalKept">0</b>/<b id="totalTrees">0</b> cây</span>
+    <button class="ghost" id="btnClearAll" style="padding:2px 10px;font-size:12px;background:#fff;min-height:28px">Xoá hết</button>
+  </div>
+
+  <div class="sect-title">3. Thông số lô đang chọn</div>
+  <div id="currentPlotName" style="font-size:13px;color:var(--muted);margin-top:4px">(chưa chọn lô nào)</div>
+  <div class="row cols2">
+    <span><label>Khoảng cách hàng (m)</label><input id="spRow" type="number" value="8" step="0.1" min="0.5"></span>
+    <span><label>Khoảng cách cây (m)</label><input id="spCol" type="number" value="8" step="0.1" min="0.5"></span>
+  </div>
+  <label>Góc xoay hàng (°, 0 = Bắc)</label>
+  <div class="row">
+    <input id="rotation" type="number" value="0" step="1">
+    <button class="ghost" id="btnAutoAngle" style="flex:0 0 auto" title="Góc theo cạnh dài của lô">Auto</button>
+  </div>
+  <label>Mã lô (prefix mã cây)</label>
+  <input id="plotCode" placeholder="VD: A11, B14...">
+  <label>Loại cây</label>
+  <select id="cayTrong">
+    <option value="sau_rieng">Sầu riêng</option>
+    <option value="mit_ruot_do">Mít ruột đỏ</option>
+    <option value="mit_la_bang">Mít lá bàng</option>
+  </select>
+
+  <div class="row" style="margin-top:10px">
+    <button id="btnGen">Sinh lưới (lô này)</button>
+    <button class="warn" id="btnClearOne">Xoá lưới lô này</button>
+  </div>
+  <div id="stats" class="stats" hidden></div>
+
+  <div class="sect-title">4. Sửa ranh lô</div>
+  <div style="font-size:12px;color:var(--muted);margin:3px 0">Kéo đỉnh cam · chạm chấm giữa cạnh để thêm · chạm 2 lần vào đỉnh để bỏ.</div>
+  <div class="row">
+    <button class="ghost" id="btnEditPoly">✏ Sửa ranh lô này</button>
+    <button class="ghost" id="btnResetPoly" disabled>↺ Về ranh gốc</button>
+  </div>
+
+  <div class="sect-title">5. Xoá điểm không trồng</div>
+  <div style="font-size:12px;color:var(--muted);margin:3px 0">Click điểm để toggle, hoặc vẽ vùng.</div>
+  <div class="row">
+    <button class="ghost" id="btnEraseClick">Click xoá</button>
+    <button class="ghost" id="btnEraseBox">Vẽ vùng xoá</button>
+  </div>
+  <div class="row" style="margin-top:4px">
+    <button class="ghost" id="btnEraseOutside" disabled title="Chỉ giữ cây trong vùng, cây ngoài vùng bị xoá">Giữ vùng, xoá ngoài</button>
+    <button class="ghost" id="btnRestoreOne" disabled>Khôi phục</button>
+  </div>
+
+  <div class="sect-title">6. Xuất file</div>
+  <div class="row cols2">
+    <button class="ghost" id="btnPlotsCsv" disabled>plots.csv</button>
+    <button class="ghost" id="btnTreesCsv" disabled>trees.csv</button>
+  </div>
+  <div class="row cols2" style="margin-top:4px">
+    <button class="ghost" id="btnKmlAll" disabled>KML (tất cả)</button>
+    <button id="btnZipAll" disabled>📦 Gói .zip 3 file</button>
+  </div>
+  <div class="note">Trên điện thoại: mở app kiểm cây → <b>📂 Mở file</b> → chọn <b>plots.csv</b> + <b>trees.csv</b> (nếu có .zip thì giải nén trước). Import vào Tool NTBP: <b>Thiết lập lô</b> → <b>Import cây từ CSV</b>.</div>
+
+  <details>
+    <summary>Hướng dẫn</summary>
+    <div style="font-size:12px;line-height:1.55;padding:4px 0">
+      <b>Luồng điển hình (ranh sai, mật độ sai):</b><br>
+      1. Nhận file: chọn cả <b>plots.csv</b> + <b>trees.csv</b> của lô cần sửa.<br>
+      2. Chọn lô ở danh sách → bấm <b>✏ Sửa ranh lô này</b> → kéo đỉnh cho khớp bờ thật, chạm giữa cạnh để thêm đỉnh.<br>
+      3. Chỉnh <b>Khoảng cách hàng/cột</b> + <b>Góc xoay</b> (bấm <b>Auto</b> cho góc theo cạnh dài).<br>
+      4. Bấm <b>Sinh lưới (lô này)</b> → cây mới thay cây cũ trong lô.<br>
+      5. (Tuỳ chọn) <b>Click xoá</b> / <b>Vẽ vùng xoá</b> để bỏ các điểm không có cây thật.<br>
+      6. Xuất <b>plots.csv</b> + <b>trees.csv</b> (hoặc gói .zip) → chuyển sang điện thoại, mở app kiểm cây và Import lại.<br><br>
+      <b>Luồng tạo mới từ KML:</b><br>
+      Nhận .kml có polygon → chọn lô → chỉnh thông số → Sinh lưới → Xuất.
+    </div>
+  </details>
+
+  <div class="note">Không tự lưu. Đóng tab = mất dữ liệu đang chỉnh. Xuất file trước khi đóng.</div>
+</div>
+
+<div id="map">
+  <div id="boxRect"></div>
+  <div id="modeBanner" class="mode-banner">Chế độ xoá</div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="leaflet/leaflet.js"></script>
+<script>
+// =====================================================================
+// SINH LƯỚI — tool chỉnh ranh lô + sinh lại cây, bù cho app kiểm cây
+// Input : KML (polygon), plots.csv (polygon_wkt), trees.csv (ma_cay,...)
+// Output: plots.csv + trees.csv (format app kiểm cây + Tool_NTBP đọc được)
+// =====================================================================
+const $ = s => document.querySelector(s);
+const esc = s => (s==null ? "" : String(s)).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const EARTH_R = 6378137;
+
+let MAP, LAYER_POLYS, LAYER_GRIDS, LAYER_EDIT, LAYER_PREVIEW;
+let PLOTS = [];               // [{name, polygon:[[lat,lng],...]}]
+let RESULTS = {};             // {name: {spRow, spCol, rotation, plotCode, cayTrong, trees:[{ma_cay,row,col,lat,lng,deleted,orig}]}}
+let CUR = -1;                 // index into PLOTS
+let eraseMode = null;         // 'click' | 'box' | 'outside' | null
+let EDIT = null;              // {idx, orig, vMarks, midMarks, polyLayer}
+
+// ---------- tiện ích ----------
+function toast(msg, bad){ const t = $("#toast"); t.textContent = msg; t.className = "show" + (bad ? " bad" : ""); clearTimeout(toast._t); toast._t = setTimeout(()=>t.className = "", 2400); }
+
+// ---------- MAP ----------
+function initMap(){
+  MAP = L.map("map", {preferCanvas:true, maxZoom:22}).setView([12.04, 106.862], 14);
+  const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:22, maxNativeZoom:19, attribution:"Esri World Imagery"});
+  const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, attribution:"OSM"});
+  sat.addTo(MAP);
+  L.control.layers({"Vệ tinh":sat, "OSM":osm}, {}).addTo(MAP);
+  LAYER_POLYS = L.layerGroup().addTo(MAP);
+  LAYER_GRIDS = L.layerGroup().addTo(MAP);
+  LAYER_EDIT = L.layerGroup().addTo(MAP);
+  LAYER_PREVIEW = L.layerGroup().addTo(MAP);
+  setupBoxDrag();
+}
+
+// ---------- CSV ----------
+function parseCsv(text){
+  text = text.replace(/^﻿/, "");
+  const rows = [];
+  for(const line of text.split(/\r?\n/)){
+    if(!line.trim()) continue;
+    const out = []; let cur = "", q = false;
+    for(let i=0; i<line.length; i++){
+      const ch = line[i];
+      if(q){ if(ch==='"' && line[i+1]==='"'){ cur+='"'; i++; } else if(ch==='"') q=false; else cur+=ch; }
+      else if(ch==='"') q=true; else if(ch===','){ out.push(cur); cur=""; } else cur+=ch;
+    }
+    out.push(cur); rows.push(out.map(s=>s.trim()));
+  }
+  return rows;
+}
+function rowsToObjs(rows){
+  const h = rows[0].map(x=>x.toLowerCase());
+  return rows.slice(1).map(r => { const o = {}; h.forEach((k,i)=>o[k] = r[i] || ""); return o; });
+}
+function csvEsc(v){ const s = v == null ? "" : String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s; }
+
+// ---------- WKT ----------
+function parseWkt(w){   // POLYGON((lng lat, lng lat, …)) → [[lat,lng],…]
+  const m = /\(\(([^)]+)\)\)/.exec(w || "");
+  if(!m) return [];
+  return m[1].split(",").map(s=>{ const [lng,lat] = s.trim().split(/\s+/).map(Number); return [lat,lng]; }).filter(p=>!isNaN(p[0])&&!isNaN(p[1]));
+}
+function toWkt(poly){   // [[lat,lng],…] → POLYGON((lng lat, …, lng lat))
+  if(!poly.length) return "";
+  const first = poly[0], last = poly[poly.length-1];
+  const closed = (first[0] === last[0] && first[1] === last[1]) ? poly : [...poly, first];
+  return "POLYGON((" + closed.map(([a,b]) => b + " " + a).join(", ") + "))";
+}
+
+// ---------- KML ----------
+function parseKml(xmlText){
+  const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+  const out = [];
+  for(const pm of doc.getElementsByTagName("Placemark")){
+    const poly = pm.getElementsByTagName("Polygon")[0];
+    if(!poly) continue;
+    const nameEl = pm.getElementsByTagName("name")[0];
+    const name = nameEl ? nameEl.textContent.trim() : "(no name)";
+    const outer = poly.getElementsByTagName("outerBoundaryIs")[0];
+    if(!outer) continue;
+    const coordsEl = outer.getElementsByTagName("coordinates")[0];
+    if(!coordsEl) continue;
+    const pts = [];
+    for(const t of coordsEl.textContent.trim().split(/\s+/)){
+      const p = t.split(",");
+      if(p.length>=2){ const lng = +p[0], lat = +p[1]; if(!isNaN(lat) && !isNaN(lng)) pts.push([lat,lng]); }
+    }
+    if(pts.length >= 3) out.push({name, polygon:pts});
+  }
+  return out;
+}
+
+// ---------- GEOMETRY ----------
+function makeProj(refLat, refLng){
+  const cosL = Math.cos(refLat * Math.PI/180);
+  return {
+    toM: (lat, lng) => [(lng-refLng)*(Math.PI/180)*EARTH_R*cosL, (lat-refLat)*(Math.PI/180)*EARTH_R],
+    fromM: (x, y) => [refLat + (y/EARTH_R)*(180/Math.PI), refLng + (x/(EARTH_R*cosL))*(180/Math.PI)]
+  };
+}
+function polyAreaM2(polygon){   // shoelace trên toạ độ chiếu
+  if(polygon.length < 3) return 0;
+  const {toM} = makeProj(polygon[0][0], polygon[0][1]);
+  const pts = polygon.map(([a,b]) => toM(a,b));
+  let s = 0;
+  for(let i=0, j=pts.length-1; i<pts.length; j=i++) s += (pts[j][0]+pts[i][0]) * (pts[j][1]-pts[i][1]);
+  return Math.abs(s/2);
+}
+function pointInPolygon(lat, lng, poly){
+  let inside = false;
+  for(let i=0, j=poly.length-1; i<poly.length; j=i++){
+    const [latI, lngI] = poly[i], [latJ, lngJ] = poly[j];
+    if(((lngI > lng) !== (lngJ > lng)) && (lat < (latJ-latI) * (lng-lngI) / ((lngJ-lngI) || 1e-12) + latI)) inside = !inside;
+  }
+  return inside;
+}
+function autoAngle(polygon){
+  const {toM} = makeProj(polygon[0][0], polygon[0][1]);
+  const pts = polygon.map(([a,b]) => toM(a,b));
+  let bestLen = 0, bestAng = 0;
+  for(let i=0; i<pts.length; i++){
+    const j = (i+1) % pts.length;
+    const dx = pts[j][0]-pts[i][0], dy = pts[j][1]-pts[i][1], L = Math.hypot(dx,dy);
+    if(L > bestLen){ bestLen = L; let a = Math.atan2(dx,dy)*180/Math.PI; if(a<0) a+=180; if(a>=180) a-=180; bestAng = a; }
+  }
+  return Math.round(bestAng * 10) / 10;
+}
+function regenGrid(polygon, sr, sc, rotDeg, plotCode){
+  let cLat=0, cLng=0; for(const [a,b] of polygon){ cLat+=a; cLng+=b; } cLat/=polygon.length; cLng/=polygon.length;
+  const {toM, fromM} = makeProj(cLat, cLng);
+  const polyM = polygon.map(([a,b]) => toM(a,b));
+  const th = -rotDeg * Math.PI/180, cs = Math.cos(th), sn = Math.sin(th);
+  const rot = polyM.map(([x,y]) => [x*cs - y*sn, x*sn + y*cs]);
+  let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+  for(const [x,y] of rot){ if(x<minX)minX=x; if(y<minY)minY=y; if(x>maxX)maxX=x; if(y>maxY)maxY=y; }
+  const x0 = minX - sc, x1 = maxX + sc, y0 = minY - sr, y1 = maxY + sr;
+  const nRows = Math.floor((y1-y0)/sr) + 1, nCols = Math.floor((x1-x0)/sc) + 1;
+  if(nRows * nCols > 25000) return null;
+  const th2 = rotDeg * Math.PI/180, cs2 = Math.cos(th2), sn2 = Math.sin(th2);
+  const out = [];
+  for(let i=0; i<nRows; i++){
+    const yR = y1 - i*sr;
+    for(let j=0; j<nCols; j++){
+      const xR = x0 + j*sc;
+      const xM = xR*cs2 - yR*sn2, yM = xR*sn2 + yR*cs2;
+      const [lat, lng] = fromM(xM, yM);
+      if(pointInPolygon(lat, lng, polygon)){
+        const rr = String(i+1).padStart(2,"0"), cc = String(j+1).padStart(2,"0");
+        out.push({ma_cay: plotCode + "-R" + rr + "C" + cc, row:i+1, col:j+1, lat, lng, deleted:false});
+      }
+    }
+  }
+  return out;
+}
+
+// ---------- LOAD FILES ----------
+async function loadFiles(files){
+  const report = {kml:0, plotsRows:0, treesRows:0, errors:[]};
+  let plotsCsvObjs = null, treesCsvObjs = null;
+  for(const f of files){
+    try{
+      const text = await f.text();
+      if(/\.kml$|\.xml$/i.test(f.name)){
+        const kmlPolys = parseKml(text);
+        for(const kp of kmlPolys) mergePlot(kp.name, kp.polygon);
+        report.kml += kmlPolys.length;
+      }else if(/\.csv$|\.txt$/i.test(f.name)){
+        const rows = parseCsv(text);
+        if(!rows.length) continue;
+        const header = rows[0].map(h=>h.toLowerCase());
+        if(header.includes("polygon_wkt")){
+          plotsCsvObjs = rowsToObjs(rows);
+          report.plotsRows += plotsCsvObjs.length;
+        }else if(header.includes("ma_cay")){
+          treesCsvObjs = rowsToObjs(rows);
+          report.treesRows += treesCsvObjs.length;
+        }else{ report.errors.push(f.name + ": không nhận dạng CSV (cần cột polygon_wkt hoặc ma_cay)"); }
+      }
+    }catch(e){ report.errors.push(f.name + ": " + e.message); }
+  }
+  // Áp plots.csv: tạo/ghi đè polygon theo code
+  if(plotsCsvObjs){
+    for(const r of plotsCsvObjs){
+      const code = r.code || r.plot_code || r.name;
+      if(!code) continue;
+      const poly = parseWkt(r.polygon_wkt);
+      if(poly.length >= 3) mergePlot(code, poly, r.cay_trong || "");
+    }
+  }
+  // Áp trees.csv: ghi vào RESULTS; cần có plot tương ứng (nếu chưa có, tạo stub polygon không có)
+  if(treesCsvObjs){
+    const byPlot = {};
+    for(const r of treesCsvObjs){
+      const code = r.plot_code;
+      if(!code) continue;
+      const row = +r.row, col = +r.col, lat = +r.lat, lng = +r.lng;
+      if(!(row>0) || !(col>0) || !isFinite(lat) || !isFinite(lng)) continue;
+      (byPlot[code] = byPlot[code] || []).push({
+        ma_cay: r.ma_cay || (code + "-R" + String(row).padStart(2,"0") + "C" + String(col).padStart(2,"0")),
+        row, col, lat, lng, deleted:false,
+        cay_trong: r.cay_trong || "", giong: r.giong || "", ngay_trong: r.ngay_trong || "",
+        trang_thai: r.trang_thai || "", ngay_kiem: r.ngay_kiem || "", nguoi_kiem: r.nguoi_kiem || "", ghi_chu: r.ghi_chu || "",
+        orig: true
+      });
+    }
+    // Đoán spacing từ dữ liệu cũ (lấy khoảng cách trung bình row 1 → row 2)
+    for(const [code, list] of Object.entries(byPlot)){
+      list.sort((a,b) => a.row - b.row || a.col - b.col);
+      let plot = PLOTS.find(p => p.name === code);
+      if(!plot){ PLOTS.push({name: code, polygon: estimatePolygonFromTrees(list)}); plot = PLOTS[PLOTS.length-1]; }
+      const {spRow, spCol} = estimateSpacing(list) || {spRow:8, spCol:8};
+      const anyCay = list.find(t=>t.cay_trong)?.cay_trong || "sau_rieng";
+      RESULTS[code] = {spRow, spCol, rotation:0, plotCode:code, cayTrong:anyCay, trees:list};
+    }
+  }
+  const msg = [];
+  if(report.kml) msg.push(report.kml + " polygon từ KML");
+  if(report.plotsRows) msg.push(report.plotsRows + " dòng plots");
+  if(report.treesRows) msg.push(report.treesRows + " dòng trees");
+  $("#loadInfo").textContent = msg.length ? "Đã nhận: " + msg.join(" · ") : "Không có dữ liệu nhận được.";
+  if(report.errors.length) toast(report.errors.join(" | "), true);
+  renderPlotsMap(true);
+  renderPlotList();
+  if(CUR >= 0 && !PLOTS[CUR]) CUR = -1;
+}
+function mergePlot(name, polygon, cay_trong){
+  const idx = PLOTS.findIndex(p => p.name === name);
+  if(idx >= 0) PLOTS[idx].polygon = polygon;
+  else PLOTS.push({name, polygon});
+  if(cay_trong && RESULTS[name]) RESULTS[name].cayTrong = cay_trong;
+}
+function estimatePolygonFromTrees(list){   // nếu không có plots.csv: bounding rect theo lat/lng
+  let minLat=Infinity, minLng=Infinity, maxLat=-Infinity, maxLng=-Infinity;
+  for(const t of list){ if(t.lat<minLat)minLat=t.lat; if(t.lat>maxLat)maxLat=t.lat; if(t.lng<minLng)minLng=t.lng; if(t.lng>maxLng)maxLng=t.lng; }
+  const dLat = (maxLat-minLat) * 0.1 || 0.0001, dLng = (maxLng-minLng) * 0.1 || 0.0001;
+  return [[minLat-dLat, minLng-dLng], [minLat-dLat, maxLng+dLng], [maxLat+dLat, maxLng+dLng], [maxLat+dLat, minLng-dLng]];
+}
+function estimateSpacing(list){
+  if(list.length < 2) return null;
+  // Lấy 2 cây cùng hàng gần nhau → đoán col spacing; 2 cây cùng cột → row spacing
+  let sCol = null, sRow = null;
+  for(let i=0; i<list.length-1; i++){
+    const a = list[i], b = list[i+1];
+    if(a.row === b.row && b.col === a.col+1){
+      const {toM} = makeProj(a.lat, a.lng);
+      const [x,y] = toM(b.lat, b.lng); sCol = Math.hypot(x, y); break;
+    }
+  }
+  for(let i=0; i<list.length-1; i++){
+    for(let j=i+1; j<list.length; j++){
+      const a = list[i], b = list[j];
+      if(a.col === b.col && b.row === a.row+1){
+        const {toM} = makeProj(a.lat, a.lng);
+        const [x,y] = toM(b.lat, b.lng); sRow = Math.hypot(x, y); j=list.length; i=list.length; break;
+      }
+    }
+  }
+  return {spRow: sRow ? +sRow.toFixed(1) : 8, spCol: sCol ? +sCol.toFixed(1) : 8};
+}
+
+// ---------- RENDER ----------
+function renderPlotsMap(fit){
+  LAYER_POLYS.clearLayers();
+  for(const p of PLOTS){
+    if(p.polygon.length < 3) continue;
+    const layer = L.polygon(p.polygon, {color:"#1976d2", weight:2, fillOpacity:0.08})
+      .bindTooltip(p.name, {permanent:true, direction:"center", className:"leaflet-tooltip-plot"})
+      .addTo(LAYER_POLYS);
+    const idx = PLOTS.indexOf(p);
+    layer.on("click", ()=>{ if(!eraseMode && !EDIT) selectPlot(idx); });
+  }
+  drawGrids();
+  if(fit && PLOTS.length){
+    const all = PLOTS.flatMap(p => p.polygon);
+    if(all.length) MAP.fitBounds(L.latLngBounds(all), {padding:[20,20]});
+  }
+}
+function drawGrids(){
+  LAYER_GRIDS.clearLayers();
+  for(const name in RESULTS){
+    const r = RESULTS[name];
+    const isCurrent = PLOTS[CUR] && PLOTS[CUR].name === name;
+    for(const t of r.trees){
+      const style = t.deleted ? {radius:4, color:"#b00020", fillColor:"#ffb3bf", fillOpacity:0.55, weight:1.5}
+        : {radius: isCurrent ? 4 : 3, color: isCurrent ? "#0b6a3b" : "#2e7d32",
+           fillColor: isCurrent ? "#2ecc71" : "#81c784", fillOpacity: isCurrent ? 0.9 : 0.65, weight:1};
+      const m = L.circleMarker([t.lat, t.lng], style).bindTooltip(t.ma_cay + (t.deleted?" (đã xoá)":""), {direction:"top"}).addTo(LAYER_GRIDS);
+      m.on("click", e=>{ if(eraseMode === "click"){ L.DomEvent.stopPropagation(e); t.deleted = !t.deleted; drawGrids(); renderPlotList(); updateStats(); } });
+    }
+  }
+}
+function renderPlotList(){
+  const el = $("#plotsList");
+  if(!PLOTS.length){ el.innerHTML = '<div style="padding:8px;color:var(--muted);font-size:12px">Chưa có lô. Nhận file trước.</div>'; updateTotals(); return; }
+  el.innerHTML = PLOTS.map((p, i)=>{
+    const area = polyAreaM2(p.polygon);
+    const r = RESULTS[p.name];
+    let badge = `<span class="nobadge">chưa sinh</span>`;
+    if(r){ const kept = r.trees.filter(t=>!t.deleted).length; const tot = r.trees.length;
+      badge = `<span class="badge">${kept}${kept<tot?"/"+tot:""}</span>`; }
+    return `<div class="plot-item${i===CUR?" on":""}" data-i="${i}">
+      <span><b>${esc(p.name)}</b><br><span class="area">${area ? (area/10000).toFixed(2) + " ha" : "—"}</span></span>
+      ${badge}
+    </div>`;
+  }).join("");
+  el.querySelectorAll(".plot-item").forEach(d => d.onclick = ()=> selectPlot(+d.dataset.i));
+  updateTotals();
+}
+function updateTotals(){
+  const names = Object.keys(RESULTS);
+  let kept = 0, tot = 0;
+  for(const k of names){ kept += RESULTS[k].trees.filter(t=>!t.deleted).length; tot += RESULTS[k].trees.length; }
+  const box = $("#totalBox");
+  box.hidden = !names.length;
+  $("#totalPlots").textContent = names.length;
+  $("#totalKept").textContent = kept;
+  $("#totalTrees").textContent = tot;
+  const can = kept > 0;
+  $("#btnPlotsCsv").disabled = !PLOTS.length;
+  $("#btnTreesCsv").disabled = !can;
+  $("#btnKmlAll").disabled = !can;
+  $("#btnZipAll").disabled = !PLOTS.length;
+}
+function selectPlot(i){
+  if(EDIT){ editClose(false); }
+  CUR = i;
+  const p = PLOTS[i];
+  document.querySelectorAll(".plot-item").forEach((d,k) => d.classList.toggle("on", k===i));
+  $("#currentPlotName").innerHTML = `Lô: <b style="color:var(--brand)">${esc(p.name)}</b>`;
+  const r = RESULTS[p.name];
+  if(r){
+    $("#spRow").value = r.spRow;
+    $("#spCol").value = r.spCol;
+    $("#rotation").value = r.rotation;
+    $("#plotCode").value = r.plotCode;
+    $("#cayTrong").value = r.cayTrong;
+    $("#btnRestoreOne").disabled = !r.trees.some(t=>t.deleted);
+    $("#btnEraseOutside").disabled = false;
+  }else{
+    $("#plotCode").value = p.name;
+    $("#btnRestoreOne").disabled = true;
+    $("#btnEraseOutside").disabled = true;
+  }
+  updateStats();
+  LAYER_EDIT.clearLayers();
+  if(p.polygon.length >= 3) L.polygon(p.polygon, {color:"#ff6b00", weight:3, fill:false}).addTo(LAYER_EDIT);
+  MAP.fitBounds(L.latLngBounds(p.polygon), {padding:[40,40]});
+  drawGrids();
+  $("#btnEditPoly").disabled = false;
+  $("#btnResetPoly").disabled = true;
+}
+function updateStats(){
+  const box = $("#stats");
+  if(CUR < 0){ box.hidden = true; return; }
+  const name = PLOTS[CUR].name, r = RESULTS[name];
+  if(!r){ box.hidden = true; return; }
+  const kept = r.trees.filter(t=>!t.deleted).length, del = r.trees.length - kept;
+  box.hidden = false;
+  box.innerHTML = `Lô <b>${esc(name)}</b>: sinh <b>${r.trees.length}</b>, giữ <b>${kept}</b>${del?`, <span class="del">xoá ${del}</span>`:""} · spacing ${r.spRow}×${r.spCol}m, góc ${r.rotation}°`;
+  $("#btnRestoreOne").disabled = del === 0;
+}
+
+// ---------- SỬA RANH LÔ ----------
+function editOpen(){
+  if(CUR < 0){ toast("Chọn 1 lô trước", true); return; }
+  const p = PLOTS[CUR];
+  if(p.polygon.length < 3){ toast("Lô chưa có ranh", true); return; }
+  if(EDIT) editClose(false);
+  if(eraseMode) setEraseMode(eraseMode);   // tắt erase
+  EDIT = {idx: CUR, orig: p.polygon.map(x=>[...x]), vMarks:[], midMarks:[], polyLayer:null};
+  LAYER_EDIT.clearLayers();
+  EDIT.polyLayer = L.polygon(p.polygon, {color:"#ff6b00", weight:3, fillOpacity:0.1}).addTo(LAYER_EDIT);
+  editRedraw();
+  $("#btnEditPoly").textContent = "✓ Xong sửa ranh";
+  $("#btnEditPoly").classList.add("active");
+  $("#btnResetPoly").disabled = false;
+  toast("Kéo đỉnh cam · chạm giữa cạnh để thêm · chạm 2 lần vào đỉnh để bỏ");
+}
+function editClose(apply){
+  if(!EDIT) return;
+  EDIT.vMarks.forEach(m => LAYER_EDIT.removeLayer(m));
+  EDIT.midMarks.forEach(m => LAYER_EDIT.removeLayer(m));
+  if(!apply){ PLOTS[EDIT.idx].polygon = EDIT.orig.map(x=>[...x]); }
+  EDIT = null;
+  $("#btnEditPoly").textContent = "✏ Sửa ranh lô này";
+  $("#btnEditPoly").classList.remove("active");
+  renderPlotsMap(false);
+  if(CUR >= 0) selectPlot(CUR);
+}
+function editRedraw(){
+  if(!EDIT) return;
+  EDIT.vMarks.forEach(m => LAYER_EDIT.removeLayer(m)); EDIT.vMarks = [];
+  EDIT.midMarks.forEach(m => LAYER_EDIT.removeLayer(m)); EDIT.midMarks = [];
+  const vIcon = L.divIcon({className:"ed-vtx", html:'<div class="dot"></div>', iconSize:[22,22], iconAnchor:[11,11]});
+  const mIcon = L.divIcon({className:"ed-mid", html:'<div class="dot"></div>', iconSize:[16,16], iconAnchor:[8,8]});
+  const poly = PLOTS[EDIT.idx].polygon;
+  for(let i=0; i<poly.length; i++){
+    const m = L.marker(poly[i], {icon:vIcon, draggable:true, keyboard:false}).addTo(LAYER_EDIT);
+    m._idx = i;
+    m.on("drag", e=>{ poly[m._idx] = [e.latlng.lat, e.latlng.lng]; EDIT.polyLayer.setLatLngs(poly); editUpdateMids(); });
+    m.on("dblclick", ()=>{
+      if(poly.length <= 3){ toast("Ranh lô phải có ≥ 3 đỉnh", true); return; }
+      poly.splice(m._idx, 1); EDIT.polyLayer.setLatLngs(poly); editRedraw();
+    });
+    EDIT.vMarks.push(m);
+  }
+  editUpdateMids();
+}
+function editUpdateMids(){
+  EDIT.midMarks.forEach(m => LAYER_EDIT.removeLayer(m)); EDIT.midMarks = [];
+  const mIcon = L.divIcon({className:"ed-mid", html:'<div class="dot"></div>', iconSize:[16,16], iconAnchor:[8,8]});
+  const poly = PLOTS[EDIT.idx].polygon;
+  for(let i=0; i<poly.length; i++){
+    const j = (i+1) % poly.length;
+    const mid = [(poly[i][0]+poly[j][0])/2, (poly[i][1]+poly[j][1])/2];
+    const mm = L.marker(mid, {icon:mIcon, keyboard:false}).addTo(LAYER_EDIT);
+    mm._insertAt = j;
+    mm.on("click", ()=>{ poly.splice(mm._insertAt, 0, mid); EDIT.polyLayer.setLatLngs(poly); editRedraw(); });
+    EDIT.midMarks.push(mm);
+  }
+}
+function editReset(){
+  if(!EDIT) return;
+  PLOTS[EDIT.idx].polygon = EDIT.orig.map(x=>[...x]);
+  EDIT.polyLayer.setLatLngs(PLOTS[EDIT.idx].polygon);
+  editRedraw();
+  toast("Đã trả ranh về gốc");
+}
+
+// ---------- ERASE MODES ----------
+function setEraseMode(m){
+  eraseMode = (eraseMode === m) ? null : m;
+  $("#btnEraseClick").classList.toggle("active", eraseMode==="click");
+  $("#btnEraseBox").classList.toggle("active", eraseMode==="box");
+  $("#btnEraseOutside").classList.toggle("active", eraseMode==="outside");
+  const mapEl = $("#map");
+  mapEl.classList.toggle("erase-click", eraseMode==="click");
+  mapEl.classList.toggle("erase-box", eraseMode==="box" || eraseMode==="outside");
+  const banner = $("#modeBanner");
+  if(eraseMode==="click"){ banner.textContent = "Chế độ xoá: Click vào điểm để xoá/khôi phục"; banner.classList.add("show"); }
+  else if(eraseMode==="box"){ banner.textContent = "Kéo chuột tạo vùng → xoá cây trong vùng"; banner.classList.add("show"); }
+  else if(eraseMode==="outside"){ banner.textContent = "Kéo chuột tạo vùng → giữ cây trong vùng, xoá ngoài"; banner.classList.add("show"); }
+  else banner.classList.remove("show");
+  if(eraseMode==="box" || eraseMode==="outside") MAP.dragging.disable(); else MAP.dragging.enable();
+}
+function setupBoxDrag(){
+  const mapEl = $("#map"), rect = $("#boxRect");
+  let start = null;
+  mapEl.addEventListener("mousedown", e=>{
+    if(eraseMode !== "box" && eraseMode !== "outside") return;
+    if(e.target.closest(".leaflet-control")) return;
+    start = {x:e.clientX, y:e.clientY};
+    const r = mapEl.getBoundingClientRect();
+    rect.style.left = (e.clientX - r.left) + "px"; rect.style.top = (e.clientY - r.top) + "px";
+    rect.style.width = "0px"; rect.style.height = "0px"; rect.style.display = "block";
+  });
+  mapEl.addEventListener("mousemove", e=>{
+    if(!start) return;
+    const r = mapEl.getBoundingClientRect();
+    const x1 = start.x - r.left, y1 = start.y - r.top, x2 = e.clientX - r.left, y2 = e.clientY - r.top;
+    rect.style.left = Math.min(x1,x2) + "px"; rect.style.top = Math.min(y1,y2) + "px";
+    rect.style.width = Math.abs(x2-x1) + "px"; rect.style.height = Math.abs(y2-y1) + "px";
+  });
+  mapEl.addEventListener("mouseup", e=>{
+    if(!start) return;
+    const r = mapEl.getBoundingClientRect();
+    const x1 = Math.min(start.x, e.clientX) - r.left, y1 = Math.min(start.y, e.clientY) - r.top;
+    const x2 = Math.max(start.x, e.clientX) - r.left, y2 = Math.max(start.y, e.clientY) - r.top;
+    start = null; rect.style.display = "none";
+    if(Math.abs(x2-x1) < 5 || Math.abs(y2-y1) < 5) return;
+    const nw = MAP.containerPointToLatLng([x1, y1]), se = MAP.containerPointToLatLng([x2, y2]);
+    applyBoxErase(L.latLngBounds(nw, se), eraseMode === "outside");
+  });
+}
+function applyBoxErase(bounds, outside){
+  if(CUR < 0){ toast("Chọn lô trước", true); return; }
+  const r = RESULTS[PLOTS[CUR].name];
+  if(!r){ toast("Lô chưa sinh lưới", true); return; }
+  let n = 0;
+  for(const t of r.trees){
+    const inside = bounds.contains([t.lat, t.lng]);
+    const want = outside ? !inside : inside;
+    if(want && !t.deleted){ t.deleted = true; n++; }
+  }
+  if(n){ drawGrids(); renderPlotList(); updateStats(); toast("Đã xoá " + n + " cây"); }
+}
+
+// ---------- EXPORT ----------
+function todayStr(){ const d = new Date(), p = n=>String(n).padStart(2,"0"); return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate()); }
+function buildPlotsCsv(){
+  const head = ["code","cay_trong","polygon_wkt"];
+  const rows = PLOTS.map(p=>{
+    const r = RESULTS[p.name] || {};
+    return [p.name, r.cayTrong || "", toWkt(p.polygon)].map(csvEsc).join(",");
+  });
+  return "﻿" + head.join(",") + "\r\n" + rows.join("\r\n") + "\r\n";
+}
+function buildTreesCsv(){
+  const head = ["ma_cay","plot_code","cay_trong","row","col","lat","lng","giong","ngay_trong","trang_thai","ngay_kiem","nguoi_kiem","ghi_chu"];
+  const rows = [];
+  for(const name in RESULTS){
+    const r = RESULTS[name];
+    for(const t of r.trees){
+      if(t.deleted) continue;
+      rows.push([t.ma_cay, name, r.cayTrong || t.cay_trong || "", t.row, t.col, t.lat.toFixed(7), t.lng.toFixed(7),
+                 t.giong||"", t.ngay_trong||"", t.trang_thai||"", t.ngay_kiem||"", t.nguoi_kiem||"", t.ghi_chu||""].map(csvEsc).join(","));
+    }
+  }
+  return "﻿" + head.join(",") + "\r\n" + rows.join("\r\n") + "\r\n";
+}
+function buildKmlAll(){
+  let s = `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n<Document><name>NTBP grid — ${todayStr()}</name>\n`;
+  s += `<Style id="t"><IconStyle><scale>0.5</scale><color>ff00ff00</color><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle><LabelStyle><scale>0.5</scale></LabelStyle></Style>\n`;
+  for(const p of PLOTS){
+    s += `<Folder><name>${esc(p.name)}</name>\n`;
+    if(p.polygon.length >= 3){
+      const coords = p.polygon.map(([a,b])=> b+","+a+",0").join(" ") + " " + p.polygon[0][1] + "," + p.polygon[0][0] + ",0";
+      s += `<Placemark><name>Ranh ${esc(p.name)}</name><Polygon><outerBoundaryIs><LinearRing><coordinates>${coords}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>\n`;
+    }
+    const r = RESULTS[p.name];
+    if(r) for(const t of r.trees){ if(t.deleted) continue;
+      s += `<Placemark><name>${esc(t.ma_cay)}</name><styleUrl>#t</styleUrl><Point><coordinates>${t.lng},${t.lat},0</coordinates></Point></Placemark>\n`;
+    }
+    s += `</Folder>\n`;
+  }
+  s += `</Document></kml>`;
+  return s;
+}
+function downloadText(text, name, mime){
+  const blob = new Blob([text], {type: mime || "text/plain"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+}
+// --- ZIP inline (STORE) ---
+function _crc32(buf){
+  let t = _crc32._t;
+  if(!t){ t = _crc32._t = new Uint32Array(256);
+    for(let n=0; n<256; n++){ let c = n; for(let k=0; k<8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } }
+  let c = 0xffffffff;
+  for(let i=0; i<buf.length; i++) c = t[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function buildZip(files){
+  const enc = new TextEncoder(), parts = [], cdParts = [];
+  let offset = 0, cdSize = 0;
+  for(const f of files){
+    const nm = enc.encode(f.name), d = f.data, crc = _crc32(d), sz = d.length;
+    const lfh = new DataView(new ArrayBuffer(30));
+    lfh.setUint32(0, 0x04034b50, true); lfh.setUint16(4, 20, true); lfh.setUint16(6, 0x0800, true);
+    lfh.setUint16(8, 0, true); lfh.setUint32(14, crc, true); lfh.setUint32(18, sz, true); lfh.setUint32(22, sz, true);
+    lfh.setUint16(26, nm.length, true);
+    parts.push(new Uint8Array(lfh.buffer), nm, d);
+    const cdr = new DataView(new ArrayBuffer(46));
+    cdr.setUint32(0, 0x02014b50, true); cdr.setUint16(4, 20, true); cdr.setUint16(6, 20, true); cdr.setUint16(8, 0x0800, true);
+    cdr.setUint32(16, crc, true); cdr.setUint32(20, sz, true); cdr.setUint32(24, sz, true);
+    cdr.setUint16(28, nm.length, true); cdr.setUint32(42, offset, true);
+    cdParts.push(new Uint8Array(cdr.buffer), nm);
+    offset += 30 + nm.length + sz; cdSize += 46 + nm.length;
+  }
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0, 0x06054b50, true);
+  eocd.setUint16(8, files.length, true); eocd.setUint16(10, files.length, true);
+  eocd.setUint32(12, cdSize, true); eocd.setUint32(16, offset, true);
+  return new Blob([...parts, ...cdParts, new Uint8Array(eocd.buffer)], {type:"application/zip"});
+}
+
+// ---------- WIRE ----------
+function initUI(){
+  // File input / drop
+  const drop = $("#drop"), fi = $("#fileInput");
+  drop.onclick = ()=> fi.click();
+  fi.onchange = ()=>{ if(fi.files.length) loadFiles([...fi.files]); };
+  ["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.add("hover"); }));
+  ["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.remove("hover"); }));
+  drop.addEventListener("drop", e=>{ const files = [...e.dataTransfer.files]; if(files.length) loadFiles(files); });
+
+  // Auto góc
+  $("#btnAutoAngle").onclick = ()=>{
+    if(CUR < 0){ toast("Chọn lô trước", true); return; }
+    $("#rotation").value = autoAngle(PLOTS[CUR].polygon);
+  };
+
+  // Sinh lưới
+  $("#btnGen").onclick = ()=>{
+    if(CUR < 0){ toast("Chọn lô trước", true); return; }
+    const p = PLOTS[CUR];
+    const sr = +$("#spRow").value, sc = +$("#spCol").value;
+    const rot = +$("#rotation").value || 0;
+    const code = $("#plotCode").value.trim() || p.name;
+    const cay = $("#cayTrong").value;
+    if(!(sr > 0 && sc > 0)){ toast("Khoảng cách phải > 0", true); return; }
+    const trees = regenGrid(p.polygon, sr, sc, rot, code);
+    if(trees === null){ toast("Grid quá lớn (>25.000) — tăng khoảng cách", true); return; }
+    if(!trees.length){ toast("Không có cây nào trong ranh", true); return; }
+    // Thay tên nếu đổi mã lô
+    if(code !== p.name){
+      // Giữ đồng bộ map tên lô
+      delete RESULTS[p.name];
+      p.name = code;
+    }
+    RESULTS[code] = {spRow:sr, spCol:sc, rotation:rot, plotCode:code, cayTrong:cay, trees};
+    renderPlotList(); drawGrids(); updateStats();
+    toast("Lô " + code + ": sinh " + trees.length + " cây");
+  };
+
+  $("#btnClearOne").onclick = ()=>{
+    if(CUR < 0) return;
+    const name = PLOTS[CUR].name;
+    if(!RESULTS[name]) return;
+    if(!confirm("Xoá lưới lô " + name + "?")) return;
+    delete RESULTS[name];
+    renderPlotList(); drawGrids(); updateStats();
+  };
+  $("#btnClearAll").onclick = ()=>{
+    if(!Object.keys(RESULTS).length) return;
+    if(!confirm("Xoá TOÀN BỘ lưới + ranh đã nhận?")) return;
+    PLOTS = []; RESULTS = {}; CUR = -1;
+    LAYER_EDIT.clearLayers();
+    renderPlotsMap(false); renderPlotList(); updateStats();
+    $("#currentPlotName").textContent = "(chưa chọn lô nào)";
+  };
+
+  // Edit polygon
+  $("#btnEditPoly").onclick = ()=>{ if(EDIT) editClose(true); else editOpen(); };
+  $("#btnResetPoly").onclick = editReset;
+
+  // Erase
+  $("#btnEraseClick").onclick = ()=> setEraseMode("click");
+  $("#btnEraseBox").onclick = ()=> setEraseMode("box");
+  $("#btnEraseOutside").onclick = ()=>{
+    if(CUR < 0 || !RESULTS[PLOTS[CUR].name]){ toast("Chọn 1 lô đã sinh lưới", true); return; }
+    setEraseMode("outside");
+  };
+  $("#btnRestoreOne").onclick = ()=>{
+    if(CUR < 0) return;
+    const r = RESULTS[PLOTS[CUR].name]; if(!r) return;
+    for(const t of r.trees) t.deleted = false;
+    drawGrids(); renderPlotList(); updateStats();
+  };
+
+  // Export
+  $("#btnPlotsCsv").onclick = ()=> downloadText(buildPlotsCsv(), "plots_" + todayStr() + ".csv", "text/csv");
+  $("#btnTreesCsv").onclick = ()=> downloadText(buildTreesCsv(), "trees_" + todayStr() + ".csv", "text/csv");
+  $("#btnKmlAll").onclick   = ()=> downloadText(buildKmlAll(),  "ntbp_" + todayStr() + ".kml", "application/vnd.google-earth.kml+xml");
+  $("#btnZipAll").onclick   = async ()=>{
+    const enc = new TextEncoder();
+    const files = [
+      {name:"plots.csv", data:enc.encode(buildPlotsCsv())},
+      {name:"trees.csv", data:enc.encode(buildTreesCsv())},
+      {name:"ntbp.kml",  data:enc.encode(buildKmlAll())}
+    ];
+    const blob = await buildZip(files);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "ntbp_grid_" + todayStr() + ".zip"; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+    toast("Đã xuất ntbp_grid_" + todayStr() + ".zip");
+  };
+
+  // Esc: thoát erase + edit
+  document.addEventListener("keydown", e=>{
+    if(e.key !== "Escape") return;
+    if(eraseMode){ setEraseMode(eraseMode); return; }
+    if(EDIT){ editClose(true); return; }
+  });
+}
+
+initMap();
+initUI();
+</script>
+</body>
+</html>

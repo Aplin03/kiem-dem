@@ -273,9 +273,12 @@
       <div class="btns" style="margin-top:6px"><button class="ghost" id="tileDl">🛰 Tải ảnh vệ tinh khu vực nông trường</button></div>
       <div class="muted" id="tileInfo" aria-live="polite"></div>
 
-      <h3>5. Chỉnh lô (ranh + mật độ)</h3>
-      <div class="muted">Đổi ranh lô + khoảng cách cây. Khi "Sinh lại": TOÀN BỘ kết quả kiểm đếm + ảnh + cây thêm mới của lô đó bị XOÁ sạch.</div>
-      <div class="btns" style="margin-top:6px"><button class="ghost" id="editPlotBtn" style="color:#ff6b00;border-color:#ff6b00">✏ Chỉnh ranh + sinh lại cây lô đang xem</button></div>
+      <h3>5. Chỉnh ranh + mật độ cây</h3>
+      <div class="muted">Mở tool riêng trên trình duyệt: nhận <b>plots.csv + trees.csv</b> (đã xuất ở mục 3), chỉnh ranh/mật độ thoải mái, xuất lại rồi Mở file ở mục 1 để Import ngược trở lại.</div>
+      <div class="btns" style="margin-top:6px">
+        <a href="sinh_luoi.html" target="_blank" rel="noopener" style="display:block;text-decoration:none"><button style="width:100%;background:#ff6b00">✏ Mở tool Sinh lưới</button></a>
+        <button class="ghost" id="editPlotBtn" style="color:var(--muted);border-color:var(--line);font-size:13px">Chỉnh nhanh trong app (thử nghiệm)</button>
+      </div>
 
       <h3>Chú thích màu</h3>
       <div class="legend" id="legend"></div>
