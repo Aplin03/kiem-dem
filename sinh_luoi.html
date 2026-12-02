@@ -115,9 +115,13 @@
   </select>
 
   <div class="row" style="margin-top:10px">
-    <button id="btnGen">Sinh lưới (lô này)</button>
+    <button id="btnGen">Sinh lưới (thay cây cũ)</button>
     <button class="warn" id="btnClearOne">Xoá lưới lô này</button>
   </div>
+  <div class="row" style="margin-top:4px">
+    <button class="ghost" id="btnGenMore" disabled style="color:var(--brand);border-color:var(--brand);font-weight:600">➕ Sinh thêm (giữ cây cũ, lấp vùng còn thiếu)</button>
+  </div>
+  <div class="muted" style="font-size:11px;margin-top:4px">Dùng khi khoảng cách thực tế lệch giữa các vùng trong lô: sinh vùng A xong → đổi điểm tham chiếu sang vùng B → "Sinh thêm" sẽ chỉ bổ sung cây mới (bỏ qua chỗ đã có).</div>
   <div id="stats" class="stats" hidden></div>
 
   <div class="sect-title">3b. Điểm tham chiếu (cây đã xác định thật)</div>
@@ -642,13 +646,17 @@ function selectPlot(i){
 }
 function updateStats(){
   const box = $("#stats");
-  if(CUR < 0){ box.hidden = true; return; }
+  if(CUR < 0){ box.hidden = true; $("#btnGenMore").disabled = true; return; }
   const name = PLOTS[CUR].name, r = RESULTS[name];
-  if(!r){ box.hidden = true; return; }
+  if(!r){ box.hidden = true; $("#btnGenMore").disabled = true; return; }
   const kept = r.trees.filter(t=>!t.deleted).length, del = r.trees.length - kept;
+  let maxR = 0, maxC = 0, minR = Infinity, minC = Infinity;
+  for(const t of r.trees){ if(t.row>maxR)maxR=t.row; if(t.col>maxC)maxC=t.col; if(t.row<minR)minR=t.row; if(t.col<minC)minC=t.col; }
+  const rows = maxR - minR + 1, cols = maxC - minC + 1;
   box.hidden = false;
-  box.innerHTML = `Lô <b>${esc(name)}</b>: sinh <b>${r.trees.length}</b>, giữ <b>${kept}</b>${del?`, <span class="del">xoá ${del}</span>`:""} · spacing ${r.spRow}×${r.spCol}m, góc ${r.rotation}°`;
+  box.innerHTML = `Lô <b>${esc(name)}</b>: <b>${r.trees.length}</b> cây (<b>${rows}</b> hàng × <b>${cols}</b> cột), giữ <b>${kept}</b>${del?`, <span class="del">xoá ${del}</span>`:""}<br>spacing ${r.spRow}×${r.spCol}m · góc ${r.rotation}°${r.batches ? ` · <b>${r.batches}</b> lần sinh` : ""}`;
   $("#btnRestoreOne").disabled = del === 0;
+  $("#btnGenMore").disabled = false;
 }
 
 // ---------- SỬA RANH LÔ ----------
@@ -892,9 +900,50 @@ function initUI(){
       delete RESULTS[p.name];
       p.name = code;
     }
-    RESULTS[code] = {spRow:sr, spCol:sc, rotation:rot, plotCode:code, cayTrong:cay, trees};
+    RESULTS[code] = {spRow:sr, spCol:sc, rotation:rot, plotCode:code, cayTrong:cay, trees, batches:1};
     renderPlotList(); drawGrids(); updateStats();
-    toast("Lô " + code + ": sinh " + trees.length + " cây");
+    // Đếm hàng × cột thực tế cho toast
+    let maxR=0, maxC=0; for(const t of trees){ if(t.row>maxR)maxR=t.row; if(t.col>maxC)maxC=t.col; }
+    toast("Lô " + code + ": sinh " + trees.length + " cây (" + maxR + " hàng × " + maxC + " cột)");
+  };
+
+  // Sinh thêm (giữ cây cũ, chỉ lấp các vùng còn thiếu)
+  $("#btnGenMore").onclick = ()=>{
+    if(CUR < 0){ toast("Chọn lô trước", true); return; }
+    const p = PLOTS[CUR];
+    const r = RESULTS[p.name];
+    if(!r){ toast("Chưa có cây — bấm 'Sinh lưới' lần đầu trước", true); return; }
+    const sr = +$("#spRow").value, sc = +$("#spCol").value;
+    const rot = +$("#rotation").value || 0;
+    const code = $("#plotCode").value.trim() || p.name;
+    if(!(sr > 0 && sc > 0)){ toast("Khoảng cách phải > 0", true); return; }
+    const anchor = REF_POINTS.length ? {lat: REF_POINTS[0].lat, lng: REF_POINTS[0].lng} : null;
+    const candidate = regenGrid(p.polygon, sr, sc, rot, code, anchor);
+    if(candidate === null){ toast("Grid quá lớn (>25.000)", true); return; }
+    if(!candidate.length){ toast("Không sinh được cây", true); return; }
+    // Dedup theo khoảng cách: nếu cây mới nằm trong < threshold của cây cũ → bỏ
+    const threshold = Math.min(sr, sc) * 0.5;
+    const {toM} = makeProj(p.polygon[0][0], p.polygon[0][1]);
+    const existingM = r.trees.map(t => { const [x,y] = toM(t.lat, t.lng); return {x, y}; });
+    const seenCodes = new Set(r.trees.map(t => t.ma_cay));
+    let added = 0, dup = 0;
+    for(const nt of candidate){
+      const [nx, ny] = toM(nt.lat, nt.lng);
+      let close = false;
+      for(const em of existingM){ if(Math.hypot(em.x-nx, em.y-ny) < threshold){ close = true; break; } }
+      if(close){ dup++; continue; }
+      // Rename nếu ma_cay trùng với cây đã có
+      let code2 = nt.ma_cay, k = 2;
+      while(seenCodes.has(code2)){ code2 = nt.ma_cay + "-b" + k; k++; }
+      nt.ma_cay = code2;
+      seenCodes.add(code2);
+      r.trees.push(nt);
+      existingM.push({x:nx, y:ny});
+      added++;
+    }
+    r.batches = (r.batches || 1) + 1;
+    drawGrids(); renderPlotList(); updateStats();
+    toast("Sinh thêm " + added + " cây" + (dup ? ", bỏ " + dup + " vì trùng vị trí cây cũ" : "") + " (lần " + r.batches + ")");
   };
 
   $("#btnClearOne").onclick = ()=>{
