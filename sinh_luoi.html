@@ -59,6 +59,18 @@
   .ed-vtx .dot{width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--accent);box-shadow:0 2px 5px #0005}
   .ed-mid{background:transparent !important;border:0 !important}
   .ed-mid .dot{width:16px;height:16px;border-radius:50%;background:#ff6b00cc;border:2px dashed #fff}
+  /* Điểm tham chiếu: cây đã xác định thật */
+  .ref-mk{background:transparent !important;border:0 !important}
+  .ref-mk .dot{width:22px;height:22px;border-radius:50%;background:#8e44ad;border:2.5px solid #fff;box-shadow:0 2px 5px #0006;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .ref-mk .dot.a{background:#c0392b}  /* P1 gốc đỏ nổi */
+  .ref-list{max-height:140px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;background:#fff;margin-top:4px}
+  .ref-item{display:flex;align-items:center;gap:6px;padding:4px 7px;font-size:12px;border-bottom:1px solid #eee}
+  .ref-item:last-child{border-bottom:0}
+  .ref-item .lbl{background:#8e44ad;color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;flex:0 0 auto}
+  .ref-item .lbl.a{background:#c0392b}
+  .ref-item .pos{flex:1;color:var(--muted);line-height:1.3}
+  .ref-item .pos b{color:var(--fg)}
+  .ref-item button{background:#eee;color:#b00;border:0;padding:2px 8px;min-height:24px;font-size:11px}
   .back-link{font-size:13px;color:var(--brand);text-decoration:none;padding:4px 0;display:inline-block}
   .back-link:hover{text-decoration:underline}
 </style>
@@ -107,6 +119,21 @@
     <button class="warn" id="btnClearOne">Xoá lưới lô này</button>
   </div>
   <div id="stats" class="stats" hidden></div>
+
+  <div class="sect-title">3b. Điểm tham chiếu (cây đã xác định thật)</div>
+  <div style="font-size:12px;color:var(--muted);margin:3px 0;line-height:1.45">
+    Đánh dấu vị trí cây thật trên ảnh vệ tinh → tool tự tính spacing + góc, và gióng lưới đi qua các điểm đó.<br>
+    <b>P1</b> (đỏ) = 1 cây bất kỳ · <b>P2</b> = cây kế tiếp <b>cùng hàng</b> · <b>P3</b> = cây kế tiếp <b>cùng cột</b>. Chọn cây kế liền, không cách.
+  </div>
+  <div class="row">
+    <button class="ghost" id="btnAddRef">➕ Thêm điểm cây</button>
+    <button class="ghost" id="btnClearRef" disabled>🗑 Xoá hết</button>
+  </div>
+  <div id="refList" class="ref-list"></div>
+  <div class="row" style="margin-top:4px">
+    <button id="btnCalibRef" disabled>📐 Lấy mật độ + góc từ điểm</button>
+  </div>
+  <div class="muted" style="font-size:11px;margin-top:4px">Mẹo: kéo thả marker nếu đặt lệch. P1 đồng thời làm <b>mốc neo</b> lưới — cây sinh ra sẽ đi qua P1.</div>
 
   <div class="sect-title">4. Sửa ranh lô</div>
   <div style="font-size:12px;color:var(--muted);margin:3px 0">Kéo đỉnh cam · chạm chấm giữa cạnh để thêm · chạm 2 lần vào đỉnh để bỏ.</div>
@@ -290,7 +317,7 @@ function autoAngle(polygon){
   }
   return Math.round(bestAng * 10) / 10;
 }
-function regenGrid(polygon, sr, sc, rotDeg, plotCode){
+function regenGrid(polygon, sr, sc, rotDeg, plotCode, anchor){
   let cLat=0, cLng=0; for(const [a,b] of polygon){ cLat+=a; cLng+=b; } cLat/=polygon.length; cLng/=polygon.length;
   const {toM, fromM} = makeProj(cLat, cLng);
   const polyM = polygon.map(([a,b]) => toM(a,b));
@@ -298,7 +325,21 @@ function regenGrid(polygon, sr, sc, rotDeg, plotCode){
   const rot = polyM.map(([x,y]) => [x*cs - y*sn, x*sn + y*cs]);
   let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
   for(const [x,y] of rot){ if(x<minX)minX=x; if(y<minY)minY=y; if(x>maxX)maxX=x; if(y>maxY)maxY=y; }
-  const x0 = minX - sc, x1 = maxX + sc, y0 = minY - sr, y1 = maxY + sr;
+  // Mốc neo (anchor): nếu có, dịch gốc lưới để 1 ô đi qua anchor
+  let x0, y1;
+  if(anchor){
+    const [ax, ay] = toM(anchor.lat, anchor.lng);
+    const anchorXR = ax*cs - ay*sn;
+    const anchorYR = ax*sn + ay*cs;
+    const jOff = Math.round((anchorXR - (minX - sc)) / sc);
+    x0 = anchorXR - jOff * sc;
+    const iOff = Math.round(((maxY + sr) - anchorYR) / sr);
+    y1 = anchorYR + iOff * sr;
+  }else{
+    x0 = minX - sc;
+    y1 = maxY + sr;
+  }
+  const x1 = maxX + sc, y0 = minY - sr;
   const nRows = Math.floor((y1-y0)/sr) + 1, nCols = Math.floor((x1-x0)/sc) + 1;
   if(nRows * nCols > 25000) return null;
   const th2 = rotDeg * Math.PI/180, cs2 = Math.cos(th2), sn2 = Math.sin(th2);
@@ -310,12 +351,97 @@ function regenGrid(polygon, sr, sc, rotDeg, plotCode){
       const xM = xR*cs2 - yR*sn2, yM = xR*sn2 + yR*cs2;
       const [lat, lng] = fromM(xM, yM);
       if(pointInPolygon(lat, lng, polygon)){
-        const rr = String(i+1).padStart(2,"0"), cc = String(j+1).padStart(2,"0");
-        out.push({ma_cay: plotCode + "-R" + rr + "C" + cc, row:i+1, col:j+1, lat, lng, deleted:false});
+        out.push({row:i+1, col:j+1, lat, lng, deleted:false});
       }
     }
   }
+  // Nếu có anchor → renumber sao cho min row = min col = 1 (grid có thể bắt đầu sau 1 vài hàng/cột bỏ ngoài polygon)
+  if(out.length){
+    let minR = Infinity, minC = Infinity;
+    for(const t of out){ if(t.row<minR)minR=t.row; if(t.col<minC)minC=t.col; }
+    for(const t of out){
+      t.row = t.row - minR + 1;
+      t.col = t.col - minC + 1;
+      const rr = String(t.row).padStart(2,"0"), cc = String(t.col).padStart(2,"0");
+      t.ma_cay = plotCode + "-R" + rr + "C" + cc;
+    }
+  }
   return out;
+}
+
+// ---------- ĐIỂM THAM CHIẾU (cây đã xác định) ----------
+let REF_POINTS = [];        // [{lat, lng, marker}]
+let refAddMode = false;
+function refIcon(n, isAnchor){ return L.divIcon({className:"ref-mk", html:`<div class="dot${isAnchor?" a":""}">${n}</div>`, iconSize:[22,22], iconAnchor:[11,11]}); }
+function refAddAt(lat, lng){
+  const n = REF_POINTS.length + 1;
+  const m = L.marker([lat, lng], {icon:refIcon(n, n===1), draggable:true, keyboard:false}).addTo(LAYER_EDIT);
+  const rec = {lat, lng, marker:m};
+  REF_POINTS.push(rec);
+  m.on("drag", e=>{ rec.lat = e.latlng.lat; rec.lng = e.latlng.lng; renderRefList(); });
+  renderRefList();
+}
+function refRemove(i){
+  LAYER_EDIT.removeLayer(REF_POINTS[i].marker);
+  REF_POINTS.splice(i, 1);
+  REF_POINTS.forEach((r, k) => r.marker.setIcon(refIcon(k+1, k===0)));
+  renderRefList();
+}
+function refClear(){
+  for(const r of REF_POINTS) LAYER_EDIT.removeLayer(r.marker);
+  REF_POINTS = [];
+  renderRefList();
+}
+function renderRefList(){
+  const el = $("#refList");
+  const LABEL = ["Gốc (neo)", "cùng hàng", "cùng cột"];
+  if(!REF_POINTS.length){
+    el.innerHTML = `<div class="muted" style="font-size:12px;padding:6px 8px">Chưa có điểm. Bấm "➕ Thêm điểm cây" rồi chạm trên bản đồ.</div>`;
+  }else{
+    el.innerHTML = REF_POINTS.map((r,i)=>`
+      <div class="ref-item">
+        <span class="lbl${i===0?" a":""}">${i+1}</span>
+        <span class="pos"><b>${i<3?LABEL[i]:"phụ"}</b><br>${r.lat.toFixed(6)}, ${r.lng.toFixed(6)}</span>
+        <button data-i="${i}">✕</button>
+      </div>`).join("");
+    el.querySelectorAll("button[data-i]").forEach(b => b.onclick = ()=> refRemove(+b.dataset.i));
+  }
+  $("#btnClearRef").disabled = REF_POINTS.length === 0;
+  $("#btnCalibRef").disabled = REF_POINTS.length < 2;
+}
+function refToggleAdd(){
+  refAddMode = !refAddMode;
+  $("#btnAddRef").classList.toggle("active", refAddMode);
+  $("#map").style.cursor = refAddMode ? "crosshair" : "";
+  $("#btnAddRef").textContent = refAddMode ? "✓ Dừng thêm" : "➕ Thêm điểm cây";
+  if(refAddMode){ MAP.on("click", onRefMapClick); if(eraseMode) setEraseMode(eraseMode); }
+  else MAP.off("click", onRefMapClick);
+}
+function onRefMapClick(e){
+  if(e.originalEvent && e.originalEvent.target.closest(".leaflet-marker-icon")) return;
+  refAddAt(e.latlng.lat, e.latlng.lng);
+}
+function refCalibrate(){
+  if(REF_POINTS.length < 2){ toast("Cần ≥ 2 điểm", true); return; }
+  const p1 = REF_POINTS[0], p2 = REF_POINTS[1];
+  const {toM} = makeProj(p1.lat, p1.lng);
+  const [x2, y2] = toM(p2.lat, p2.lng);
+  const colDist = Math.hypot(x2, y2);
+  // Góc hàng = hướng P1→P2 tính từ Bắc, chiều kim đồng hồ, chuẩn hoá về [0, 180)
+  let angle = Math.atan2(x2, y2) * 180 / Math.PI;
+  if(angle < 0) angle += 360;
+  if(angle >= 180) angle -= 180;
+  $("#spCol").value = colDist.toFixed(2);
+  $("#rotation").value = angle.toFixed(1);
+  let rowMsg = "";
+  if(REF_POINTS.length >= 3){
+    const p3 = REF_POINTS[2];
+    const [x3, y3] = toM(p3.lat, p3.lng);
+    const rowDist = Math.hypot(x3, y3);
+    $("#spRow").value = rowDist.toFixed(2);
+    rowMsg = ", hàng " + rowDist.toFixed(2) + "m";
+  }
+  toast("Đã lấy: cột " + colDist.toFixed(2) + "m" + rowMsg + ", góc " + angle.toFixed(1) + "°");
 }
 
 // ---------- LOAD FILES ----------
@@ -532,6 +658,7 @@ function editOpen(){
   if(p.polygon.length < 3){ toast("Lô chưa có ranh", true); return; }
   if(EDIT) editClose(false);
   if(eraseMode) setEraseMode(eraseMode);   // tắt erase
+  if(refAddMode) refToggleAdd();
   EDIT = {idx: CUR, orig: p.polygon.map(x=>[...x]), vMarks:[], midMarks:[], polyLayer:null};
   LAYER_EDIT.clearLayers();
   EDIT.polyLayer = L.polygon(p.polygon, {color:"#ff6b00", weight:3, fillOpacity:0.1}).addTo(LAYER_EDIT);
@@ -594,6 +721,7 @@ function editReset(){
 
 // ---------- ERASE MODES ----------
 function setEraseMode(m){
+  if(refAddMode) refToggleAdd();
   eraseMode = (eraseMode === m) ? null : m;
   $("#btnEraseClick").classList.toggle("active", eraseMode==="click");
   $("#btnEraseBox").classList.toggle("active", eraseMode==="box");
@@ -754,7 +882,8 @@ function initUI(){
     const code = $("#plotCode").value.trim() || p.name;
     const cay = $("#cayTrong").value;
     if(!(sr > 0 && sc > 0)){ toast("Khoảng cách phải > 0", true); return; }
-    const trees = regenGrid(p.polygon, sr, sc, rot, code);
+    const anchor = REF_POINTS.length ? {lat: REF_POINTS[0].lat, lng: REF_POINTS[0].lng} : null;
+    const trees = regenGrid(p.polygon, sr, sc, rot, code, anchor);
     if(trees === null){ toast("Grid quá lớn (>25.000) — tăng khoảng cách", true); return; }
     if(!trees.length){ toast("Không có cây nào trong ranh", true); return; }
     // Thay tên nếu đổi mã lô
@@ -788,6 +917,12 @@ function initUI(){
   // Edit polygon
   $("#btnEditPoly").onclick = ()=>{ if(EDIT) editClose(true); else editOpen(); };
   $("#btnResetPoly").onclick = editReset;
+
+  // Điểm tham chiếu
+  $("#btnAddRef").onclick = refToggleAdd;
+  $("#btnClearRef").onclick = refClear;
+  $("#btnCalibRef").onclick = refCalibrate;
+  renderRefList();
 
   // Erase
   $("#btnEraseClick").onclick = ()=> setEraseMode("click");
