@@ -146,8 +146,21 @@
     <button class="ghost" id="btnResetPoly" disabled>↺ Về ranh gốc</button>
   </div>
 
-  <div class="sect-title">5. Xoá điểm không trồng</div>
-  <div style="font-size:12px;color:var(--muted);margin:3px 0">Click điểm để toggle, hoặc vẽ vùng.</div>
+  <div class="sect-title">5. Chốt vị trí đúng (giữ khi sinh lưới lại)</div>
+  <div style="font-size:12px;color:var(--muted);margin:3px 0;line-height:1.45">
+    Chốt cây đã khớp thực tế → khi "Sinh lưới" lại, cây đã chốt <b>giữ nguyên</b>, chỉ thay cây chưa chốt. Chu trình: sinh → chốt vùng đúng → xoá vùng sai → đổi điểm tham chiếu → sinh lại → chốt tiếp... Cho đến khi cả lô đã chốt.
+  </div>
+  <div class="row">
+    <button class="ghost" id="btnLockClick" style="color:#0b6a3b;border-color:#0b6a3b">🔒 Click chốt</button>
+    <button class="ghost" id="btnLockBox" style="color:#0b6a3b;border-color:#0b6a3b">🔒 Vẽ vùng chốt</button>
+  </div>
+  <div class="row" style="margin-top:4px">
+    <button class="ghost" id="btnLockAll" disabled>🔒 Chốt tất cả đang giữ</button>
+    <button class="ghost" id="btnUnlockAll" disabled>🔓 Mở chốt tất cả</button>
+  </div>
+
+  <div class="sect-title">6. Xoá điểm không trồng</div>
+  <div style="font-size:12px;color:var(--muted);margin:3px 0">Click điểm để toggle, hoặc vẽ vùng. Cây đã chốt không bị xoá.</div>
   <div class="row">
     <button class="ghost" id="btnEraseClick">Click xoá</button>
     <button class="ghost" id="btnEraseBox">Vẽ vùng xoá</button>
@@ -157,7 +170,7 @@
     <button class="ghost" id="btnRestoreOne" disabled>Khôi phục</button>
   </div>
 
-  <div class="sect-title">6. Xuất file</div>
+  <div class="sect-title">7. Xuất file</div>
   <div class="row cols2">
     <button class="ghost" id="btnPlotsCsv" disabled>plots.csv</button>
     <button class="ghost" id="btnTreesCsv" disabled>trees.csv</button>
@@ -355,7 +368,7 @@ function regenGrid(polygon, sr, sc, rotDeg, plotCode, anchor){
       const xM = xR*cs2 - yR*sn2, yM = xR*sn2 + yR*cs2;
       const [lat, lng] = fromM(xM, yM);
       if(pointInPolygon(lat, lng, polygon)){
-        out.push({row:i+1, col:j+1, lat, lng, deleted:false});
+        out.push({row:i+1, col:j+1, lat, lng, deleted:false, locked:false});
       }
     }
   }
@@ -492,7 +505,7 @@ async function loadFiles(files){
       if(!(row>0) || !(col>0) || !isFinite(lat) || !isFinite(lng)) continue;
       (byPlot[code] = byPlot[code] || []).push({
         ma_cay: r.ma_cay || (code + "-R" + String(row).padStart(2,"0") + "C" + String(col).padStart(2,"0")),
-        row, col, lat, lng, deleted:false,
+        row, col, lat, lng, deleted:false, locked:false,
         cay_trong: r.cay_trong || "", giong: r.giong || "", ngay_trong: r.ngay_trong || "",
         trang_thai: r.trang_thai || "", ngay_kiem: r.ngay_kiem || "", nguoi_kiem: r.nguoi_kiem || "", ghi_chu: r.ghi_chu || "",
         orig: true
@@ -577,10 +590,22 @@ function drawGrids(){
     const isCurrent = PLOTS[CUR] && PLOTS[CUR].name === name;
     for(const t of r.trees){
       const style = t.deleted ? {radius:4, color:"#b00020", fillColor:"#ffb3bf", fillOpacity:0.55, weight:1.5}
+        : t.locked ? {radius: isCurrent ? 6 : 5, color:"#fff", fillColor:"#0b6a3b", fillOpacity:1, weight:2.5}
         : {radius: isCurrent ? 4 : 3, color: isCurrent ? "#0b6a3b" : "#2e7d32",
            fillColor: isCurrent ? "#2ecc71" : "#81c784", fillOpacity: isCurrent ? 0.9 : 0.65, weight:1};
-      const m = L.circleMarker([t.lat, t.lng], style).bindTooltip(t.ma_cay + (t.deleted?" (đã xoá)":""), {direction:"top"}).addTo(LAYER_GRIDS);
-      m.on("click", e=>{ if(eraseMode === "click"){ L.DomEvent.stopPropagation(e); t.deleted = !t.deleted; drawGrids(); renderPlotList(); updateStats(); } });
+      const tip = t.ma_cay + (t.deleted ? " (đã xoá)" : t.locked ? " 🔒" : "");
+      const m = L.circleMarker([t.lat, t.lng], style).bindTooltip(tip, {direction:"top"}).addTo(LAYER_GRIDS);
+      m.on("click", e=>{
+        if(eraseMode === "click"){
+          L.DomEvent.stopPropagation(e);
+          if(t.locked){ toast("Cây đã chốt — mở chốt trước khi xoá", true); return; }
+          t.deleted = !t.deleted; drawGrids(); renderPlotList(); updateStats();
+        }else if(lockMode === "click"){
+          L.DomEvent.stopPropagation(e);
+          if(t.deleted){ toast("Cây đang xoá — khôi phục trước khi chốt", true); return; }
+          t.locked = !t.locked; drawGrids(); renderPlotList(); updateStats();
+        }
+      });
     }
   }
 }
@@ -646,17 +671,21 @@ function selectPlot(i){
 }
 function updateStats(){
   const box = $("#stats");
-  if(CUR < 0){ box.hidden = true; $("#btnGenMore").disabled = true; return; }
+  const disable = ()=>{ $("#btnGenMore").disabled = true; $("#btnLockAll").disabled = true; $("#btnUnlockAll").disabled = true; };
+  if(CUR < 0){ box.hidden = true; disable(); return; }
   const name = PLOTS[CUR].name, r = RESULTS[name];
-  if(!r){ box.hidden = true; $("#btnGenMore").disabled = true; return; }
+  if(!r){ box.hidden = true; disable(); return; }
   const kept = r.trees.filter(t=>!t.deleted).length, del = r.trees.length - kept;
+  const locked = r.trees.filter(t=>t.locked).length;
   let maxR = 0, maxC = 0, minR = Infinity, minC = Infinity;
   for(const t of r.trees){ if(t.row>maxR)maxR=t.row; if(t.col>maxC)maxC=t.col; if(t.row<minR)minR=t.row; if(t.col<minC)minC=t.col; }
   const rows = maxR - minR + 1, cols = maxC - minC + 1;
   box.hidden = false;
-  box.innerHTML = `Lô <b>${esc(name)}</b>: <b>${r.trees.length}</b> cây (<b>${rows}</b> hàng × <b>${cols}</b> cột), giữ <b>${kept}</b>${del?`, <span class="del">xoá ${del}</span>`:""}<br>spacing ${r.spRow}×${r.spCol}m · góc ${r.rotation}°${r.batches ? ` · <b>${r.batches}</b> lần sinh` : ""}`;
+  box.innerHTML = `Lô <b>${esc(name)}</b>: <b>${r.trees.length}</b> cây (<b>${rows}</b> hàng × <b>${cols}</b> cột), giữ <b>${kept}</b>${del?`, <span class="del">xoá ${del}</span>`:""}${locked?`, <b style="color:#0b6a3b">🔒 chốt ${locked}</b>`:""}<br>spacing ${r.spRow}×${r.spCol}m · góc ${r.rotation}°${r.batches ? ` · <b>${r.batches}</b> lần sinh` : ""}`;
   $("#btnRestoreOne").disabled = del === 0;
   $("#btnGenMore").disabled = false;
+  $("#btnLockAll").disabled = (kept - locked) === 0;   // chỉ bật khi còn cây chưa chốt
+  $("#btnUnlockAll").disabled = locked === 0;
 }
 
 // ---------- SỬA RANH LÔ ----------
@@ -727,9 +756,37 @@ function editReset(){
   toast("Đã trả ranh về gốc");
 }
 
+// ---------- LOCK MODES (chốt vị trí đúng) ----------
+let lockMode = null;   // 'click' | 'box' | null
+function setLockMode(m){
+  if(eraseMode) setEraseMode(eraseMode);
+  if(refAddMode) refToggleAdd();
+  if(EDIT) editClose(true);
+  lockMode = (lockMode === m) ? null : m;
+  $("#btnLockClick").classList.toggle("active", lockMode === "click");
+  $("#btnLockBox").classList.toggle("active", lockMode === "box");
+  const mapEl = $("#map");
+  mapEl.classList.toggle("erase-click", lockMode === "click");
+  mapEl.classList.toggle("erase-box", lockMode === "box");
+  const banner = $("#modeBanner");
+  if(lockMode === "click"){ banner.textContent = "Chế độ chốt: Click vào cây để chốt / mở chốt"; banner.style.background = "#0b6a3b"; banner.classList.add("show"); }
+  else if(lockMode === "box"){ banner.textContent = "Kéo chuột tạo vùng → chốt cây trong vùng"; banner.style.background = "#0b6a3b"; banner.classList.add("show"); }
+  else { banner.style.background = ""; banner.classList.remove("show"); }
+  if(lockMode === "box") MAP.dragging.disable(); else if(!eraseMode) MAP.dragging.enable();
+}
+function applyBoxLock(bounds){
+  if(CUR < 0) return;
+  const r = RESULTS[PLOTS[CUR].name]; if(!r) return;
+  let n = 0;
+  for(const t of r.trees){ if(!t.deleted && !t.locked && bounds.contains([t.lat, t.lng])){ t.locked = true; n++; } }
+  if(n){ drawGrids(); renderPlotList(); updateStats(); toast("Đã chốt " + n + " cây"); }
+  else toast("Không có cây để chốt trong vùng", true);
+}
+
 // ---------- ERASE MODES ----------
 function setEraseMode(m){
   if(refAddMode) refToggleAdd();
+  if(lockMode) setLockMode(lockMode);
   eraseMode = (eraseMode === m) ? null : m;
   $("#btnEraseClick").classList.toggle("active", eraseMode==="click");
   $("#btnEraseBox").classList.toggle("active", eraseMode==="box");
@@ -748,7 +805,7 @@ function setupBoxDrag(){
   const mapEl = $("#map"), rect = $("#boxRect");
   let start = null;
   mapEl.addEventListener("mousedown", e=>{
-    if(eraseMode !== "box" && eraseMode !== "outside") return;
+    if(eraseMode !== "box" && eraseMode !== "outside" && lockMode !== "box") return;
     if(e.target.closest(".leaflet-control")) return;
     start = {x:e.clientX, y:e.clientY};
     const r = mapEl.getBoundingClientRect();
@@ -770,20 +827,27 @@ function setupBoxDrag(){
     start = null; rect.style.display = "none";
     if(Math.abs(x2-x1) < 5 || Math.abs(y2-y1) < 5) return;
     const nw = MAP.containerPointToLatLng([x1, y1]), se = MAP.containerPointToLatLng([x2, y2]);
-    applyBoxErase(L.latLngBounds(nw, se), eraseMode === "outside");
+    const bounds = L.latLngBounds(nw, se);
+    if(lockMode === "box") applyBoxLock(bounds);
+    else applyBoxErase(bounds, eraseMode === "outside");
   });
 }
 function applyBoxErase(bounds, outside){
   if(CUR < 0){ toast("Chọn lô trước", true); return; }
   const r = RESULTS[PLOTS[CUR].name];
   if(!r){ toast("Lô chưa sinh lưới", true); return; }
-  let n = 0;
+  let n = 0, skip = 0;
   for(const t of r.trees){
     const inside = bounds.contains([t.lat, t.lng]);
     const want = outside ? !inside : inside;
-    if(want && !t.deleted){ t.deleted = true; n++; }
+    if(want && !t.deleted){
+      if(t.locked){ skip++; continue; }
+      t.deleted = true; n++;
+    }
   }
-  if(n){ drawGrids(); renderPlotList(); updateStats(); toast("Đã xoá " + n + " cây"); }
+  if(n || skip) drawGrids();
+  if(n){ renderPlotList(); updateStats(); toast("Đã xoá " + n + " cây" + (skip ? ", bỏ qua " + skip + " cây đã chốt" : "")); }
+  else if(skip) toast("Chỉ toàn cây đã chốt — không xoá được", true);
 }
 
 // ---------- EXPORT ----------
@@ -894,17 +958,40 @@ function initUI(){
     const trees = regenGrid(p.polygon, sr, sc, rot, code, anchor);
     if(trees === null){ toast("Grid quá lớn (>25.000) — tăng khoảng cách", true); return; }
     if(!trees.length){ toast("Không có cây nào trong ranh", true); return; }
+    // Giữ lại cây đã chốt từ lần sinh trước
+    const prev = RESULTS[p.name];
+    const lockedPrev = prev ? prev.trees.filter(t=>t.locked) : [];
     // Thay tên nếu đổi mã lô
-    if(code !== p.name){
-      // Giữ đồng bộ map tên lô
-      delete RESULTS[p.name];
-      p.name = code;
+    if(code !== p.name){ delete RESULTS[p.name]; p.name = code; }
+    let newKept = trees, dedupped = 0;
+    if(lockedPrev.length){
+      // Dedup: cây mới gần cây đã chốt (< 0.5 * min spacing) → bỏ
+      const threshold = Math.min(sr, sc) * 0.5;
+      const {toM} = makeProj(p.polygon[0][0], p.polygon[0][1]);
+      const lockedM = lockedPrev.map(t => { const [x,y] = toM(t.lat, t.lng); return {x, y}; });
+      const seenCodes = new Set(lockedPrev.map(t => t.ma_cay));
+      newKept = [];
+      for(const nt of trees){
+        const [nx, ny] = toM(nt.lat, nt.lng);
+        let close = false;
+        for(const lm of lockedM){ if(Math.hypot(lm.x-nx, lm.y-ny) < threshold){ close = true; break; } }
+        if(close){ dedupped++; continue; }
+        let c2 = nt.ma_cay, k = 2;
+        while(seenCodes.has(c2)){ c2 = nt.ma_cay + "-b" + k; k++; }
+        nt.ma_cay = c2; seenCodes.add(c2);
+        newKept.push(nt);
+      }
     }
-    RESULTS[code] = {spRow:sr, spCol:sc, rotation:rot, plotCode:code, cayTrong:cay, trees, batches:1};
+    const final = [...lockedPrev, ...newKept];
+    RESULTS[code] = {spRow:sr, spCol:sc, rotation:rot, plotCode:code, cayTrong:cay, trees:final, batches: (prev && lockedPrev.length ? (prev.batches||1)+1 : 1)};
     renderPlotList(); drawGrids(); updateStats();
-    // Đếm hàng × cột thực tế cho toast
-    let maxR=0, maxC=0; for(const t of trees){ if(t.row>maxR)maxR=t.row; if(t.col>maxC)maxC=t.col; }
-    toast("Lô " + code + ": sinh " + trees.length + " cây (" + maxR + " hàng × " + maxC + " cột)");
+    let maxR=0, maxC=0, minR=Infinity, minC=Infinity;
+    for(const t of final){ if(t.row>maxR)maxR=t.row; if(t.col>maxC)maxC=t.col; if(t.row<minR)minR=t.row; if(t.col<minC)minC=t.col; }
+    const rows = maxR-minR+1, cols = maxC-minC+1;
+    const msg = lockedPrev.length
+      ? "Giữ " + lockedPrev.length + " 🔒, sinh mới " + newKept.length + (dedupped?", bỏ "+dedupped+" vì gần cây đã chốt":"") + " (" + rows + " hàng × " + cols + " cột)"
+      : "Lô " + code + ": sinh " + trees.length + " cây (" + rows + " hàng × " + cols + " cột)";
+    toast(msg);
   };
 
   // Sinh thêm (giữ cây cũ, chỉ lấp các vùng còn thiếu)
@@ -973,6 +1060,24 @@ function initUI(){
   $("#btnCalibRef").onclick = refCalibrate;
   renderRefList();
 
+  // Chốt (lock)
+  $("#btnLockClick").onclick = ()=> setLockMode("click");
+  $("#btnLockBox").onclick = ()=> setLockMode("box");
+  $("#btnLockAll").onclick = ()=>{
+    if(CUR < 0) return;
+    const r = RESULTS[PLOTS[CUR].name]; if(!r) return;
+    let n = 0;
+    for(const t of r.trees){ if(!t.deleted && !t.locked){ t.locked = true; n++; } }
+    if(n){ drawGrids(); renderPlotList(); updateStats(); toast("Đã chốt " + n + " cây"); }
+  };
+  $("#btnUnlockAll").onclick = ()=>{
+    if(CUR < 0) return;
+    const r = RESULTS[PLOTS[CUR].name]; if(!r) return;
+    let n = 0;
+    for(const t of r.trees){ if(t.locked){ t.locked = false; n++; } }
+    if(n){ drawGrids(); renderPlotList(); updateStats(); toast("Đã mở chốt " + n + " cây"); }
+  };
+
   // Erase
   $("#btnEraseClick").onclick = ()=> setEraseMode("click");
   $("#btnEraseBox").onclick = ()=> setEraseMode("box");
@@ -983,7 +1088,7 @@ function initUI(){
   $("#btnRestoreOne").onclick = ()=>{
     if(CUR < 0) return;
     const r = RESULTS[PLOTS[CUR].name]; if(!r) return;
-    for(const t of r.trees) t.deleted = false;
+    for(const t of r.trees){ if(!t.locked) t.deleted = false; }
     drawGrids(); renderPlotList(); updateStats();
   };
 
@@ -1004,10 +1109,12 @@ function initUI(){
     toast("Đã xuất ntbp_grid_" + todayStr() + ".zip");
   };
 
-  // Esc: thoát erase + edit
+  // Esc: thoát mọi mode tạm
   document.addEventListener("keydown", e=>{
     if(e.key !== "Escape") return;
     if(eraseMode){ setEraseMode(eraseMode); return; }
+    if(lockMode){ setLockMode(lockMode); return; }
+    if(refAddMode){ refToggleAdd(); return; }
     if(EDIT){ editClose(true); return; }
   });
 }
