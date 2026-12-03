@@ -550,7 +550,6 @@ function newFacId(){
 
 // ---------- bản đồ ----------
 let MAP, LAYER_PLOTS, LAYER_TREES, SAT, GPS_DOT, GPS_ACC, follow = false;
-let TREE_RENDERER;   // canvas riêng cho cây → đổi opacity để làm mờ/ẩn
 function initMap(){
   MAP = L.map("map", {preferCanvas:true, zoomControl:false, maxZoom:22, attributionControl:true});
   MAP.attributionControl.setPrefix(false);
@@ -559,7 +558,6 @@ function initMap(){
   L.control.scale({imperial:false, position:"bottomleft"}).addTo(MAP);
   SAT = L.tileLayer(TILE_URL, {maxZoom:22, maxNativeZoom:19, attribution:"Ảnh © Esri"});
   LAYER_PLOTS = L.layerGroup().addTo(MAP);
-  TREE_RENDERER = L.canvas({padding:0.2}).addTo(MAP);
   LAYER_TREES = L.layerGroup().addTo(MAP);
   LAYER_FAC = L.layerGroup().addTo(MAP);
   MAP.on("click", onMapClick);
@@ -578,7 +576,11 @@ function styleOf(code){
   if(s.st === "chet") return {fillColor:ST.chet.c, color:"#000", weight:2.5, opacity:1, fillOpacity:1, dashArray:null};
   return {fillColor:ST[s.st].c, color:"#1b2a20", weight:1, opacity:0.8, fillOpacity:1, dashArray:null};
 }
-function restyle(code){ const v = TIDX.get(code); if(!v) return; v.m.setStyle(styleOf(code)); v.m.setRadius(code === SEL ? radius()*1.6+2 : radius()); if(code === SEL) v.m.bringToFront(); }
+function applyDim(style){
+  if(treeView !== 1) return style;
+  return {...style, opacity:(style.opacity||1)*0.3, fillOpacity:(style.fillOpacity||1)*0.2};
+}
+function restyle(code){ const v = TIDX.get(code); if(!v) return; v.m.setStyle(applyDim(styleOf(code))); v.m.setRadius(code === SEL ? radius()*1.6+2 : radius()); if(code === SEL) v.m.bringToFront(); }
 function posOf(t){ const s = SURVEY[t.ma_cay]; return s && s.lat != null ? [s.lat, s.lng] : [t.lat, t.lng]; }
 
 function buildMap(fit){
@@ -597,7 +599,7 @@ function buildMap(fit){
   }
   const r = radius();
   const add = (t, plot, added)=>{
-    const m = L.circleMarker(posOf(t), {radius:r, renderer:TREE_RENDERER, ...styleOf(t.ma_cay)});
+    const m = L.circleMarker(posOf(t), {radius:r, ...styleOf(t.ma_cay)});
     m.on("click", e=>{ L.DomEvent.stopPropagation(e); onTreeTap(t.ma_cay); });
     m.addTo(LAYER_TREES);
     TIDX.set(t.ma_cay, {t, plot, m, added});
@@ -607,6 +609,7 @@ function buildMap(fit){
   drawFacilities();
   if(fit) fitPlot();
   updateProgress(); updateMenu();
+  if(treeView) setTreeView(treeView);   // áp lại dim/hide sau khi dựng mới markers
 }
 function fitPlot(){
   const pts = [...TIDX.values()].filter(v=>v.plot === CUR).map(v=>v.m.getLatLng());
@@ -654,12 +657,13 @@ function setTreeView(v){
   btn.textContent = TV_ICON[treeView];
   btn.title = TV_TITLE[treeView];
   btn.classList.toggle("on", treeView !== 0);
-  if(TREE_RENDERER && TREE_RENDERER._container){
-    TREE_RENDERER._container.style.opacity = treeView === 1 ? "0.22" : "1";
-    TREE_RENDERER._container.style.pointerEvents = treeView === 1 ? "none" : "";   // mờ → không chặn click bản đồ
+  if(treeView === 2){
+    if(MAP.hasLayer(LAYER_TREES)) MAP.removeLayer(LAYER_TREES);
+  }else{
+    if(!MAP.hasLayer(LAYER_TREES)) LAYER_TREES.addTo(MAP);
+    // Áp dim/hiện cho từng marker (không đụng canvas container → không chặn tương tác)
+    for(const [code, info] of TIDX){ info.m.setStyle(applyDim(styleOf(code))); }
   }
-  if(treeView === 2){ if(MAP.hasLayer(LAYER_TREES)) MAP.removeLayer(LAYER_TREES); }
-  else { if(!MAP.hasLayer(LAYER_TREES)) LAYER_TREES.addTo(MAP); }
   dbSet("treeView", treeView);
 }
 function onFacTap(id){
@@ -1242,7 +1246,7 @@ function onMapClick(e){
                cay_trong: DATA.plots[plot]?.cay_trong || near?.cay_trong || "", giong:"", ngay_trong:"", tool:""};
     ADDED.push(t);
     SURVEY[ma] = {st:"song", note:"", at: nowIso(), by: $("#nameIn").value.trim()};
-    const m = L.circleMarker([t.lat, t.lng], {radius: radius(), renderer:TREE_RENDERER, ...styleOf(ma)});
+    const m = L.circleMarker([t.lat, t.lng], {radius: radius(), ...styleOf(ma)});
     m.on("click", ev=>{ L.DomEvent.stopPropagation(ev); onTreeTap(ma); });
     m.addTo(LAYER_TREES); TIDX.set(ma, {t, plot, m, added:true});
     saveSurvey(); setMode(""); selectTree(ma, false); updateProgress();
@@ -1540,11 +1544,11 @@ window.addEventListener("beforeunload", e=>{ if(dirty > 0 && Object.keys(SURVEY)
   FACILITIES = await dbGet("facilities") || [];
   CUR = await dbGet("cur") || ""; lastExport = await dbGet("lastExport") || ""; dirty = await dbGet("dirty") || 0;
   const facOn = await dbGet("facLayer"); if(facOn === false) setFacLayer(false);
-  setTreeView(await dbGet("treeView") || 0);
   $("#nameIn").value = await dbGet("name") || "";
   setDir(await dbGet("dir") || "lr");
   setFab(await dbGet("fabOpen") !== false);
   buildMap(true);
+  setTreeView(await dbGet("treeView") || 0);
   if(await dbGet("sat")) setSat(true);
   startGps();
   if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});   // xin trình duyệt không tự xoá dữ liệu
