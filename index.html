@@ -196,6 +196,9 @@
       <button class="ghost" id="shMove">✥ Dời vị trí</button>
       <button class="ghost" id="shClear">↺ Bỏ kết quả</button>
     </div>
+    <div class="row2">
+      <button class="ghost" id="shEdit">✏ Sửa mã / Hàng / Cột</button>
+    </div>
     <div class="photo-row">
       <button type="button" class="ghost ph-btn" id="shPhoto" aria-label="Chụp ảnh thực tế của cây">📷 Chụp ảnh<span class="ph-badge" id="shPhotoBadge" hidden>0</span></button>
       <input type="file" id="shPhotoInput" accept="image/*" capture="environment" hidden>
@@ -340,6 +343,28 @@
       <div class="row2" style="margin-top:12px">
         <button class="ghost" id="cfNo">Huỷ</button>
         <button id="cfYes" style="background:#b00">Đồng ý</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dialog sửa mã/vị trí cây -->
+  <div class="dlg-back" id="editTreeBack" hidden>
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="etTitle" style="max-width:420px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h2 id="etTitle">Sửa mã / Hàng / Cột</h2>
+        <button class="ghost" id="etCancel" style="min-height:40px">Huỷ</button>
+      </div>
+      <div class="muted" id="etHint" style="font-size:13px;margin:4px 0"></div>
+      <label for="etMa">Mã cây</label>
+      <input id="etMa" autocomplete="off" placeholder="VD: A11-R05C10">
+      <div class="row2" style="margin-top:4px">
+        <span><label for="etRow">Hàng (R)</label><input id="etRow" type="number" min="1" inputmode="numeric"></span>
+        <span><label for="etCol">Cột (C)</label><input id="etCol" type="number" min="1" inputmode="numeric"></span>
+      </div>
+      <label class="chk"><input type="checkbox" id="etAuto"> Tự sinh mã = <code id="etAutoHint">lô + R + C</code></label>
+      <div class="row2" style="margin-top:12px">
+        <button class="ghost" id="etCancel2">Huỷ</button>
+        <button id="etSave">💾 Lưu</button>
       </div>
     </div>
   </div>
@@ -1295,6 +1320,81 @@ $("#shClear").onclick = ()=>{
   }
   delete SURVEY[SEL]; v.m.setLatLng([v.t.lat, v.t.lng]); saveSurvey(); restyle(SEL); updateProgress(); renderSheet(); toast("Đã bỏ kết quả kiểm cây này");
 };
+
+// ---------- Sửa mã cây / Hàng / Cột ----------
+async function migrateTreeKey(oldMa, newMa){
+  if(oldMa === newMa) return;
+  // SURVEY
+  if(SURVEY[oldMa]){ SURVEY[newMa] = SURVEY[oldMa]; delete SURVEY[oldMa]; }
+  // ADDED
+  for(const a of ADDED) if(a.ma_cay === oldMa) a.ma_cay = newMa;
+  // DATA.trees (grid)
+  for(const list of Object.values(DATA.trees)){
+    for(const t of list) if(t.ma_cay === oldMa){ t.ma_cay = newMa; break; }
+  }
+  // IndexedDB persist
+  await Promise.all([dbSet("survey", SURVEY), dbSet("added", ADDED), dbSet("data", DATA)]);
+  // Photos: key format = <ma_cay>__<at>__<NN>, rewrite key + record ma_cay
+  const olds = await photoListFor(oldMa);
+  for(const p of olds){
+    await photoDel(p.key);
+    const newKey = p.key.replace(oldMa + "__", newMa + "__");
+    await photoPut({...p, key: newKey, ma_cay: newMa});
+  }
+  // TIDX
+  const info = TIDX.get(oldMa);
+  if(info){ info.t.ma_cay = newMa; TIDX.delete(oldMa); TIDX.set(newMa, info); }
+  // SEL nếu đang chọn
+  if(SEL === oldMa) SEL = newMa;
+}
+function openEditTree(){
+  if(!SEL){ toast("Chưa chọn cây", true); return; }
+  const v = TIDX.get(SEL); if(!v) return;
+  const t = v.t;
+  $("#etMa").value = t.ma_cay;
+  $("#etRow").value = t.row;
+  $("#etCol").value = t.col;
+  $("#etAuto").checked = false;
+  $("#etHint").textContent = v.added ? "Cây thêm mới — có thể đổi mọi thông tin." : "Cây lưới gốc — đổi R/C sẽ ảnh hưởng thứ tự sang cây kế tiếp.";
+  $("#etAutoHint").textContent = v.plot + "-R<NN>C<NN>";
+  $("#editTreeBack").hidden = false;
+  setTimeout(()=>$("#etMa").focus(), 50);
+}
+function etSyncMa(){
+  if(!$("#etAuto").checked || !SEL) return;
+  const v = TIDX.get(SEL); if(!v) return;
+  const r = parseInt($("#etRow").value, 10), c = parseInt($("#etCol").value, 10);
+  if(r >= 1 && c >= 1){
+    const rr = String(r).padStart(2,"0"), cc = String(c).padStart(2,"0");
+    $("#etMa").value = v.plot + "-R" + rr + "C" + cc;
+  }
+}
+$("#etAuto").addEventListener("change", etSyncMa);
+["etRow","etCol"].forEach(id => $("#"+id).addEventListener("input", etSyncMa));
+$("#etCancel").onclick = ()=>{ $("#editTreeBack").hidden = true; };
+$("#etCancel2").onclick = ()=>{ $("#editTreeBack").hidden = true; };
+$("#editTreeBack").addEventListener("click", e=>{ if(e.target.id === "editTreeBack") $("#editTreeBack").hidden = true; });
+$("#etSave").onclick = async ()=>{
+  if(!SEL){ $("#editTreeBack").hidden = true; return; }
+  const v = TIDX.get(SEL); if(!v) return;
+  const oldMa = v.t.ma_cay;
+  const newMa = $("#etMa").value.trim();
+  const newR = parseInt($("#etRow").value, 10);
+  const newC = parseInt($("#etCol").value, 10);
+  if(!newMa){ toast("Nhập mã cây", true); return; }
+  if(!(newR >= 1 && newC >= 1)){ toast("Hàng/Cột phải ≥ 1", true); return; }
+  if(newMa !== oldMa && TIDX.has(newMa)){ toast('Mã "' + newMa + '" đã tồn tại', true); return; }
+  // Áp đổi
+  v.t.row = newR; v.t.col = newC;
+  if(newMa !== oldMa) await migrateTreeKey(oldMa, newMa);
+  else await Promise.all([dbSet("added", ADDED), dbSet("data", DATA)]);
+  _ordCache = {};   // thứ tự sang cây kế có thể đã đổi
+  $("#editTreeBack").hidden = true;
+  renderSheet(); updateProgress();
+  toast("Đã sửa cây" + (newMa !== oldMa ? " → " + newMa : ""));
+};
+$("#shEdit").onclick = openEditTree;
+document.addEventListener("keydown", e=>{ if(e.key === "Escape" && !$("#editTreeBack").hidden) $("#editTreeBack").hidden = true; });
 
 // ---------- dời vị trí / thêm cây: chạm vào bản đồ ----------
 function setMode(m, text){
