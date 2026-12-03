@@ -121,7 +121,13 @@
   <div class="row" style="margin-top:4px">
     <button class="ghost" id="btnGenMore" disabled style="color:var(--brand);border-color:var(--brand);font-weight:600">➕ Sinh thêm (giữ cây cũ, lấp vùng còn thiếu)</button>
   </div>
-  <div class="muted" style="font-size:11px;margin-top:4px">Dùng khi khoảng cách thực tế lệch giữa các vùng trong lô: sinh vùng A xong → đổi điểm tham chiếu sang vùng B → "Sinh thêm" sẽ chỉ bổ sung cây mới (bỏ qua chỗ đã có).</div>
+  <div class="row" style="margin-top:4px">
+    <button class="ghost" id="btnAddTree" style="color:#8e44ad;border-color:#8e44ad">👆 Thêm 1 cây tại điểm click (thủ công)</button>
+  </div>
+  <div class="muted" style="font-size:11px;margin-top:4px">
+    <b>Sinh thêm:</b> dùng khi khoảng cách thực tế lệch giữa các vùng trong lô — đổi điểm tham chiếu sang vùng khác → "Sinh thêm" chỉ bổ sung cây mới ngoài vùng đã có.<br>
+    <b>Thêm 1 cây:</b> pin cây tại chính chỗ click (không theo grid) — cho những cây lẻ không khớp lưới nào. Mã sinh ra <code>&lt;lô&gt;-R99C&lt;N&gt;</code>.
+  </div>
   <div id="stats" class="stats" hidden></div>
 
   <div class="sect-title">3b. Điểm tham chiếu (cây đã xác định thật)</div>
@@ -427,11 +433,17 @@ function renderRefList(){
   $("#btnCalibRef").disabled = REF_POINTS.length < 2;
 }
 function refToggleAdd(){
-  refAddMode = !refAddMode;
+  const want = !refAddMode;
+  if(want){
+    if(eraseMode) setEraseMode(eraseMode);
+    if(lockMode) setLockMode(lockMode);
+    if(addTreeMode) setAddTreeMode(false);
+  }
+  refAddMode = want;
   $("#btnAddRef").classList.toggle("active", refAddMode);
   $("#map").style.cursor = refAddMode ? "crosshair" : "";
   $("#btnAddRef").textContent = refAddMode ? "✓ Dừng thêm" : "➕ Thêm điểm cây";
-  if(refAddMode){ MAP.on("click", onRefMapClick); if(eraseMode) setEraseMode(eraseMode); }
+  if(refAddMode) MAP.on("click", onRefMapClick);
   else MAP.off("click", onRefMapClick);
 }
 function onRefMapClick(e){
@@ -591,9 +603,10 @@ function drawGrids(){
     for(const t of r.trees){
       const style = t.deleted ? {radius:4, color:"#b00020", fillColor:"#ffb3bf", fillOpacity:0.55, weight:1.5}
         : t.locked ? {radius: isCurrent ? 6 : 5, color:"#fff", fillColor:"#0b6a3b", fillOpacity:1, weight:2.5}
+        : t.manual ? {radius: isCurrent ? 5 : 4, color:"#8e44ad", fillColor: isCurrent ? "#2ecc71" : "#81c784", fillOpacity: isCurrent ? 0.9 : 0.65, weight:2}
         : {radius: isCurrent ? 4 : 3, color: isCurrent ? "#0b6a3b" : "#2e7d32",
            fillColor: isCurrent ? "#2ecc71" : "#81c784", fillOpacity: isCurrent ? 0.9 : 0.65, weight:1};
-      const tip = t.ma_cay + (t.deleted ? " (đã xoá)" : t.locked ? " 🔒" : "");
+      const tip = t.ma_cay + (t.deleted ? " (đã xoá)" : t.locked ? " 🔒" : t.manual ? " 👆 thủ công" : "");
       const m = L.circleMarker([t.lat, t.lng], style).bindTooltip(tip, {direction:"top"}).addTo(LAYER_GRIDS);
       m.on("click", e=>{
         if(eraseMode === "click"){
@@ -695,6 +708,8 @@ function editOpen(){
   if(p.polygon.length < 3){ toast("Lô chưa có ranh", true); return; }
   if(EDIT) editClose(false);
   if(eraseMode) setEraseMode(eraseMode);   // tắt erase
+  if(lockMode) setLockMode(lockMode);
+  if(addTreeMode) setAddTreeMode(false);
   if(refAddMode) refToggleAdd();
   EDIT = {idx: CUR, orig: p.polygon.map(x=>[...x]), vMarks:[], midMarks:[], polyLayer:null};
   LAYER_EDIT.clearLayers();
@@ -756,11 +771,58 @@ function editReset(){
   toast("Đã trả ranh về gốc");
 }
 
+// ---------- THÊM 1 CÂY THỦ CÔNG ----------
+let addTreeMode = false;
+function setAddTreeMode(on){
+  const want = on === undefined ? !addTreeMode : !!on;
+  if(want){
+    if(eraseMode) setEraseMode(eraseMode);
+    if(lockMode) setLockMode(lockMode);
+    if(refAddMode) refToggleAdd();
+    if(EDIT) editClose(true);
+  }
+  addTreeMode = want;
+  $("#btnAddTree").classList.toggle("active", want);
+  $("#btnAddTree").textContent = want ? "✓ Dừng thêm cây" : "👆 Thêm 1 cây tại điểm click (thủ công)";
+  $("#map").style.cursor = want ? "crosshair" : "";
+  const banner = $("#modeBanner");
+  if(want){ banner.textContent = "Click lên bản đồ để thêm 1 cây tại điểm đó"; banner.style.background = "#8e44ad"; banner.classList.add("show"); MAP.on("click", onAddTreeClick); }
+  else { banner.style.background = ""; banner.classList.remove("show"); MAP.off("click", onAddTreeClick); }
+}
+function onAddTreeClick(e){
+  if(e.originalEvent && e.originalEvent.target.closest(".leaflet-marker-icon")) return;
+  addManualTreeAt(e.latlng.lat, e.latlng.lng);
+}
+function addManualTreeAt(lat, lng){
+  if(CUR < 0){ toast("Chọn lô trước", true); return; }
+  const p = PLOTS[CUR];
+  // Tạo RESULTS cho lô nếu chưa có
+  let r = RESULTS[p.name];
+  if(!r){
+    const code = $("#plotCode").value.trim() || p.name;
+    const cay = $("#cayTrong").value;
+    const sr = +$("#spRow").value || 8, sc = +$("#spCol").value || 8;
+    const rot = +$("#rotation").value || 0;
+    if(code !== p.name){ delete RESULTS[p.name]; p.name = code; }
+    r = RESULTS[p.name] = {spRow:sr, spCol:sc, rotation:rot, plotCode:p.name, cayTrong:cay, trees:[], batches:0};
+  }
+  // Tìm col kế tiếp cho row 99 (dành riêng cây thêm thủ công)
+  let maxManualCol = 0;
+  for(const t of r.trees){ if(t.row === 99 && t.col > maxManualCol) maxManualCol = t.col; }
+  const col = maxManualCol + 1;
+  const cc = String(col).padStart(2,"0");
+  const ma_cay = r.plotCode + "-R99C" + cc;
+  r.trees.push({ma_cay, row:99, col, lat, lng, deleted:false, locked:false, manual:true});
+  drawGrids(); renderPlotList(); updateStats();
+  toast("Đã thêm " + ma_cay);
+}
+
 // ---------- LOCK MODES (chốt vị trí đúng) ----------
 let lockMode = null;   // 'click' | 'box' | null
 function setLockMode(m){
   if(eraseMode) setEraseMode(eraseMode);
   if(refAddMode) refToggleAdd();
+  if(addTreeMode) setAddTreeMode(false);
   if(EDIT) editClose(true);
   lockMode = (lockMode === m) ? null : m;
   $("#btnLockClick").classList.toggle("active", lockMode === "click");
@@ -787,6 +849,7 @@ function applyBoxLock(bounds){
 function setEraseMode(m){
   if(refAddMode) refToggleAdd();
   if(lockMode) setLockMode(lockMode);
+  if(addTreeMode) setAddTreeMode(false);
   eraseMode = (eraseMode === m) ? null : m;
   $("#btnEraseClick").classList.toggle("active", eraseMode==="click");
   $("#btnEraseBox").classList.toggle("active", eraseMode==="box");
@@ -1060,6 +1123,9 @@ function initUI(){
   $("#btnCalibRef").onclick = refCalibrate;
   renderRefList();
 
+  // Thêm 1 cây thủ công
+  $("#btnAddTree").onclick = ()=> setAddTreeMode();
+
   // Chốt (lock)
   $("#btnLockClick").onclick = ()=> setLockMode("click");
   $("#btnLockBox").onclick = ()=> setLockMode("box");
@@ -1114,6 +1180,7 @@ function initUI(){
     if(e.key !== "Escape") return;
     if(eraseMode){ setEraseMode(eraseMode); return; }
     if(lockMode){ setLockMode(lockMode); return; }
+    if(addTreeMode){ setAddTreeMode(false); return; }
     if(refAddMode){ refToggleAdd(); return; }
     if(EDIT){ editClose(true); return; }
   });
