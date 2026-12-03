@@ -79,8 +79,19 @@
   .ok{background:#ebfbee;border-color:#8ce99a;color:#1b5e2b}
   .muted{color:var(--muted);font-size:13px}
   .legend{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:13px}
+  .pi-sum{background:var(--soft);padding:10px;border-radius:8px;margin:8px 0;font-size:14px;line-height:1.55}
+  .pi-sum b{color:var(--brand)}
+  .pi-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .pi-grid h4{margin:0 0 6px;font-size:13px;color:var(--brand);font-weight:700}
+  .pi-tbl{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .pi-tbl th{background:var(--soft);padding:5px 7px;text-align:left;font-weight:600;font-size:12px}
+  .pi-tbl td{padding:4px 7px;border-top:1px solid #eee}
+  .pi-tbl td.n{text-align:right;font-weight:700;color:var(--brand)}
+  .pi-tbl td.p{text-align:right;font-size:11px;color:var(--muted);width:42px}
+  .pi-wrap{max-height:50vh;overflow-y:auto;border-radius:6px}
+  .pi-manual{background:#fff8e1;border:1px solid #f0c040;border-radius:6px;padding:7px 10px;font-size:13px;margin-top:8px}
   .legend i{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:5px;border:1.5px solid #0005}
-  #toast{position:fixed;left:50%;bottom:22%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;z-index:4000;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:left;white-space:pre-line;line-height:1.5}
+  #toast{position:fixed;left:50%;bottom:22%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;z-index:4000;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
   #toast.show{opacity:1}
   #toast.bad{background:#b00}
   /* Ảnh thực tế của cây */
@@ -274,6 +285,9 @@
       <div class="btns" style="margin-top:6px"><button class="ghost" id="tileDl">🛰 Tải ảnh vệ tinh khu vực nông trường</button></div>
       <div class="muted" id="tileInfo" aria-live="polite"></div>
 
+      <h3>4b. Thống kê lô</h3>
+      <div class="btns"><button class="ghost" id="plotInfoMenuBtn">📊 Bảng thống kê lô đang xem (theo hàng + cột)</button></div>
+
       <h3>5. Chỉnh ranh + mật độ cây</h3>
       <div class="muted">Mở tool riêng trên trình duyệt: nhận <b>plots.csv + trees.csv</b> (đã xuất ở mục 3), chỉnh ranh/mật độ thoải mái, xuất lại rồi Mở file ở mục 1 để Import ngược trở lại.</div>
       <div class="btns" style="margin-top:6px">
@@ -324,6 +338,17 @@
         <button class="ghost" id="cfNo">Huỷ</button>
         <button id="cfYes" style="background:#b00">Đồng ý</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Dialog thống kê lô -->
+  <div class="dlg-back" id="plotInfoBack" hidden>
+    <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="plotInfoTitle" style="max-width:520px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h2 id="plotInfoTitle">Thông tin lô</h2>
+        <button class="ghost" id="plotInfoClose" style="min-height:40px">Đóng</button>
+      </div>
+      <div id="plotInfoBody"></div>
     </div>
   </div>
 
@@ -598,7 +623,7 @@ function buildMap(fit){
     if(p.polygon.length < 3) continue;
     L.polygon(p.polygon, {color:"#0b6a3b", weight:2, fillOpacity:0.04, interactive:true})
       .bindTooltip(code, {permanent:true, direction:"center", className:"plot-lbl"})
-      .on("click", e=>{ if(MODE) return; L.DomEvent.stopPropagation(e); showPlotInfo(code); })
+      .on("click", e=>{ if(MODE) return; L.DomEvent.stopPropagation(e); openPlotInfo(code); })
       .addTo(LAYER_PLOTS);
   }
   const r = radius();
@@ -789,18 +814,62 @@ function updateProgress(){
   $("#progTxt").textContent = "Lô " + CUR + " · " + s.rows + "h×" + s.cols + "c · " + s.identified.toLocaleString("vi-VN") + " vị trí · kiểm " + s.done + "/" + s.total + " (" + s.pct + "%)";
   $("#progBar").style.width = s.pct + "%";
 }
-function showPlotInfo(code){
-  if(!DATA || !DATA.plots[code]) return;
+function openPlotInfo(code){
+  if(!DATA || !DATA.plots[code]){ toast("Lô không có dữ liệu", true); return; }
   const s = plotStats(code), cay = DATA.plots[code].cay_trong || "—";
+  const list = plotTrees(code);
+  // Đếm cây định danh (bỏ khong_co) theo hàng / cột; chỉ dùng cây grid (row < 99)
+  const byRow = new Map(), byCol = new Map();
+  const rowDone = new Map(), colDone = new Map();   // số cây đã kiểm theo hàng/cột
+  for(const v of list){
+    const t = v.t, sv = SURVEY[t.ma_cay];
+    if(sv && sv.st === "khong_co") continue;
+    if(t.row >= 99) continue;   // bỏ cây thủ công R99 / N (đếm riêng)
+    byRow.set(t.row, (byRow.get(t.row)||0) + 1);
+    byCol.set(t.col, (byCol.get(t.col)||0) + 1);
+    if(sv){
+      rowDone.set(t.row, (rowDone.get(t.row)||0) + 1);
+      colDone.set(t.col, (colDone.get(t.col)||0) + 1);
+    }
+  }
+  const rowsArr = [...byRow.keys()].sort((a,b)=>a-b);
+  const colsArr = [...byCol.keys()].sort((a,b)=>a-b);
+  const mkRows = (arr, cntMap, doneMap, prefix)=> arr.map(k=>{
+    const n = cntMap.get(k), d = doneMap.get(k) || 0, pct = n ? Math.round(d*100/n) : 0;
+    return `<tr><td>${prefix}${k}</td><td class="n">${n}</td><td class="p">${pct}%</td></tr>`;
+  }).join("");
   const blank = s.total - s.identified;
-  const msg = "Lô " + code + " · " + cay + "\n"
-    + s.rows + " hàng × " + s.cols + " cột\n"
-    + s.identified + " vị trí có cây định danh"
-    + (blank ? " (bỏ " + blank + " 'không có cây')" : "")
-    + (s.manual ? " · " + s.manual + " cây thủ công (R99/N)" : "")
-    + "\n" + "Đã kiểm " + s.done + "/" + s.total + " (" + s.pct + "%)";
-  toast(msg);
+  $("#plotInfoTitle").textContent = "Lô " + code + " — " + cay;
+  $("#plotInfoBody").innerHTML = `
+    <div class="pi-sum">
+      <b>${s.rows}</b> hàng × <b>${s.cols}</b> cột<br>
+      <b>${s.identified}</b> vị trí có cây định danh${blank ? ` <span class="muted">(bỏ ${blank} "không có cây")</span>` : ""}<br>
+      Đã kiểm <b>${s.done}</b>/<b>${s.total}</b> cây (${s.pct}%)
+    </div>
+    <div class="pi-grid">
+      <div>
+        <h4>Theo hàng (${rowsArr.length})</h4>
+        <div class="pi-wrap"><table class="pi-tbl">
+          <thead><tr><th>Hàng</th><th style="text-align:right">Cây</th><th style="text-align:right">Kiểm</th></tr></thead>
+          <tbody>${mkRows(rowsArr, byRow, rowDone, "H")}</tbody>
+        </table></div>
+      </div>
+      <div>
+        <h4>Theo cột (${colsArr.length})</h4>
+        <div class="pi-wrap"><table class="pi-tbl">
+          <thead><tr><th>Cột</th><th style="text-align:right">Cây</th><th style="text-align:right">Kiểm</th></tr></thead>
+          <tbody>${mkRows(colsArr, byCol, colDone, "C")}</tbody>
+        </table></div>
+      </div>
+    </div>
+    ${s.manual ? `<div class="pi-manual">⚠ <b>${s.manual}</b> cây thủ công (R99 từ sinh_luoi / N từ app) — không tính vào bảng hàng/cột.</div>` : ""}
+  `;
+  $("#plotInfoBack").hidden = false;
 }
+$("#plotInfoMenuBtn").onclick = ()=>{ $("#menuBack").hidden = true; if(CUR) openPlotInfo(CUR); else toast("Chưa chọn lô", true); };
+$("#plotInfoClose").onclick = ()=>{ $("#plotInfoBack").hidden = true; };
+$("#plotInfoBack").addEventListener("click", e=>{ if(e.target.id === "plotInfoBack") $("#plotInfoBack").hidden = true; });
+document.addEventListener("keydown", e=>{ if(e.key === "Escape" && !$("#plotInfoBack").hidden) $("#plotInfoBack").hidden = true; });
 
 // ---------- chọn cây / khung thông tin ----------
 function onTreeTap(code){
