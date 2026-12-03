@@ -124,6 +124,9 @@
   #editSheet label{font-size:12px;color:var(--muted)}
   .plot-lbl{background:#ffffffd9;border:1px solid var(--brand);color:var(--brand);font-weight:700;font-size:12px;padding:1px 6px;box-shadow:none}
   .plot-lbl::before{display:none}
+  .plot-info-ic{background:transparent !important;border:0 !important}
+  .plot-info-ic .ic{width:26px;height:26px;border-radius:50%;background:#1c7ed6;color:#fff;font-weight:700;font-size:16px;font-family:Georgia,serif;font-style:italic;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 6px #0007;cursor:pointer}
+  .plot-info-ic .ic:hover,.plot-info-ic .ic:focus-visible{background:#1864ab;transform:scale(1.08)}
   #empty{position:absolute;inset:0;z-index:600;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;gap:12px}
   #empty[hidden]{display:none}
   /* CSHT (Cơ sở hạ tầng) */
@@ -625,6 +628,13 @@ function buildMap(fit){
       .bindTooltip(code, {permanent:true, direction:"center", className:"plot-lbl"})
       .on("click", e=>{ if(MODE) return; L.DomEvent.stopPropagation(e); openPlotInfo(code); })
       .addTo(LAYER_PLOTS);
+    // Icon "i" tại tâm lô → tap nhanh để mở bảng thống kê
+    let cLat = 0, cLng = 0; for(const [a,b] of p.polygon){ cLat += a; cLng += b; }
+    cLat /= p.polygon.length; cLng /= p.polygon.length;
+    L.marker([cLat, cLng], {
+      icon: L.divIcon({className:"plot-info-ic", html:`<div class="ic" title="Thông tin lô ${esc(code)}" aria-label="Thông tin lô ${esc(code)}">i</div>`, iconSize:[26,26], iconAnchor:[13,-4]}),
+      keyboard: false
+    }).on("click", e=>{ if(MODE) return; L.DomEvent.stopPropagation(e); openPlotInfo(code); }).addTo(LAYER_PLOTS);
   }
   const r = radius();
   const add = (t, plot, added)=>{
