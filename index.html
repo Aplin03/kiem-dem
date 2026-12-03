@@ -368,6 +368,7 @@ const ST = {   // cùng màu với tool trên PC
   benh_vua: {t:"Bệnh vừa",      c:"#f76707"},
   benh_nang:{t:"Bệnh nặng",     c:"#9c36b5"},
   chet:     {t:"Chết",          c:"#ff0000"},
+  khuyet:   {t:"Khuyết (đã trồng, mất)", c:"#868e96"},
   khong_co: {t:"Không có cây",  c:"#adb5bd"},
 };
 const TILE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
@@ -573,6 +574,7 @@ function styleOf(code){
   if(sel) return {fillColor: s ? ST[s.st].c : "#ffffff", color:"#1c7ed6", weight:4, opacity:1, fillOpacity:1, dashArray:null};
   if(!s) return {fillColor:"#ffffff", color:"#495057", weight:1.5, opacity:0.9, fillOpacity:0.85, dashArray:null};   // chưa kiểm
   if(s.st === "khong_co") return {fillColor:ST.khong_co.c, color:"#000", weight:2, opacity:1, fillOpacity:0.6, dashArray:"3 3"};
+  if(s.st === "khuyet") return {fillColor:ST.khuyet.c, color:"#212529", weight:2.5, opacity:1, fillOpacity:0.95, dashArray:"5 3"};
   if(s.st === "chet") return {fillColor:ST.chet.c, color:"#000", weight:2.5, opacity:1, fillOpacity:1, dashArray:null};
   return {fillColor:ST[s.st].c, color:"#1b2a20", weight:1, opacity:0.8, fillOpacity:1, dashArray:null};
 }
@@ -794,7 +796,7 @@ function renderSheet(){
   $("#shSub").textContent = "Lô " + v.plot + " · Hàng " + t.row + " · Cột " + t.col + (s && s.moved ? " · đã dời vị trí" : "");
   $("#shTool").textContent = v.added ? "" : "Theo tool: " + (ST[t.tool]?.t || t.tool || "—") + (s ? " · Đã kiểm lúc " + s.at.slice(11,16) + (s.by ? " — " + s.by : "") : " · Chưa kiểm");
   $("#stGrid").innerHTML = Object.entries(ST).map(([k, o])=>`<button type="button" data-st="${k}" aria-pressed="${s && s.st === k}">
-      <i style="background:${o.c};${k === "chet" ? "border:3px solid #000" : k === "khong_co" ? "border:2px dashed #000" : ""}"></i>${o.t}</button>`).join("");
+      <i style="background:${o.c};${k === "chet" ? "border:3px solid #000" : k === "khong_co" ? "border:2px dashed #000" : k === "khuyet" ? "border:2px dashed #212529" : ""}"></i>${o.t}</button>`).join("");
   $("#shNote").value = s?.note || "";
   $("#shClear").disabled = !s;
   const {prev, next} = neighbors(SEL);
@@ -1519,7 +1521,7 @@ $("#fileIn").onchange = async ()=>{ const f = [...$("#fileIn").files]; if(f.leng
 $("#nameIn").addEventListener("change", ()=>dbSet("name", $("#nameIn").value.trim()));
 $("#plotSel").onchange = ()=>{ CUR = $("#plotSel").value; dbSet("cur", CUR); updateProgress(); fitPlot(); if(SEL && TIDX.get(SEL)?.plot !== CUR) closeSheet(); };
 $("#legend").innerHTML = `<div><i style="background:#fff;border-color:#495057"></i>Chưa kiểm</div>` +
-  Object.entries(ST).map(([k,o])=>`<div><i style="background:${o.c};${k === "chet" ? "border:3px solid #000" : k === "khong_co" ? "border:2px dashed #000" : ""}"></i>${o.t}</div>`).join("") +
+  Object.entries(ST).map(([k,o])=>`<div><i style="background:${o.c};${k === "chet" ? "border:3px solid #000" : k === "khong_co" ? "border:2px dashed #000" : k === "khuyet" ? "border:2px dashed #212529" : ""}"></i>${o.t}</div>`).join("") +
   `<div><i style="background:#1c7ed6;border:3px solid #fff;box-shadow:0 0 0 1px #1c7ed6"></i>Vị trí của tôi</div>` +
   `<div style="grid-column:1/-1;margin-top:4px;border-top:1px dashed var(--line);padding-top:4px"><b>CSHT:</b></div>` +
   `<div><span style="color:#f76707;font-size:16px;line-height:1">★</span> Kho</div>` +
