@@ -80,7 +80,7 @@
   .muted{color:var(--muted);font-size:13px}
   .legend{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:13px}
   .legend i{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin-right:5px;border:1.5px solid #0005}
-  #toast{position:fixed;left:50%;bottom:22%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;z-index:4000;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+  #toast{position:fixed;left:50%;bottom:22%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;z-index:4000;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:left;white-space:pre-line;line-height:1.5}
   #toast.show{opacity:1}
   #toast.bad{background:#b00}
   /* Ảnh thực tế của cây */
@@ -596,8 +596,10 @@ function buildMap(fit){
   sel.value = CUR;
   for(const [code, p] of Object.entries(DATA.plots)){
     if(p.polygon.length < 3) continue;
-    L.polygon(p.polygon, {color:"#0b6a3b", weight:2, fillOpacity:0.04, interactive:false})
-      .bindTooltip(code, {permanent:true, direction:"center", className:"plot-lbl"}).addTo(LAYER_PLOTS);
+    L.polygon(p.polygon, {color:"#0b6a3b", weight:2, fillOpacity:0.04, interactive:true})
+      .bindTooltip(code, {permanent:true, direction:"center", className:"plot-lbl"})
+      .on("click", e=>{ if(MODE) return; L.DomEvent.stopPropagation(e); showPlotInfo(code); })
+      .addTo(LAYER_PLOTS);
   }
   const r = radius();
   const add = (t, plot, added)=>{
@@ -764,12 +766,40 @@ $("#facPickBack").addEventListener("click", e=>{
   setMode("addFac", "Chạm vào vị trí của " + (ft === "kho" ? "★ Kho" : "◼ Giếng") + " trên bản đồ");
   MODE_ARG = ft;
 });
+function plotStats(code){
+  const list = plotTrees(code);
+  const done = list.filter(v=>SURVEY[v.t.ma_cay]).length;
+  // Vị trí được định danh = tất cả cây trong lô trừ cây đã đánh "không có cây"
+  const identified = list.filter(v => !SURVEY[v.t.ma_cay] || SURVEY[v.t.ma_cay].st !== "khong_co").length;
+  // Hàng/cột: dùng cây grid chính (bỏ row=99 là ký hiệu cây thủ công từ sinh_luoi)
+  const grid = list.filter(v => v.t.row < 99);
+  let minR = Infinity, maxR = 0, minC = Infinity, maxC = 0;
+  for(const v of grid){
+    if(v.t.row > maxR) maxR = v.t.row; if(v.t.row < minR) minR = v.t.row;
+    if(v.t.col > maxC) maxC = v.t.col; if(v.t.col < minC) minC = v.t.col;
+  }
+  const rows = grid.length ? maxR - minR + 1 : 0;
+  const cols = grid.length ? maxC - minC + 1 : 0;
+  const manual = list.length - grid.length;
+  return {total: list.length, done, identified, rows, cols, manual, pct: list.length ? Math.round(done*100/list.length) : 0};
+}
 function updateProgress(){
   if(!DATA){ $("#progTxt").textContent = "Chưa có bản đồ"; $("#progBar").style.width = "0"; return; }
-  const list = plotTrees(CUR), done = list.filter(v=>SURVEY[v.t.ma_cay]).length;
-  const pct = list.length ? Math.round(done*100/list.length) : 0;
-  $("#progTxt").textContent = "Lô " + CUR + ": đã kiểm " + done.toLocaleString("vi-VN") + "/" + list.length.toLocaleString("vi-VN") + " cây (" + pct + "%)";
-  $("#progBar").style.width = pct + "%";
+  const s = plotStats(CUR);
+  $("#progTxt").textContent = "Lô " + CUR + " · " + s.rows + "h×" + s.cols + "c · " + s.identified.toLocaleString("vi-VN") + " vị trí · kiểm " + s.done + "/" + s.total + " (" + s.pct + "%)";
+  $("#progBar").style.width = s.pct + "%";
+}
+function showPlotInfo(code){
+  if(!DATA || !DATA.plots[code]) return;
+  const s = plotStats(code), cay = DATA.plots[code].cay_trong || "—";
+  const blank = s.total - s.identified;
+  const msg = "Lô " + code + " · " + cay + "\n"
+    + s.rows + " hàng × " + s.cols + " cột\n"
+    + s.identified + " vị trí có cây định danh"
+    + (blank ? " (bỏ " + blank + " 'không có cây')" : "")
+    + (s.manual ? " · " + s.manual + " cây thủ công (R99/N)" : "")
+    + "\n" + "Đã kiểm " + s.done + "/" + s.total + " (" + s.pct + "%)";
+  toast(msg);
 }
 
 // ---------- chọn cây / khung thông tin ----------
