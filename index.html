@@ -649,9 +649,8 @@ function buildMap(fit){
   sel.value = CUR;
   for(const [code, p] of Object.entries(DATA.plots)){
     if(p.polygon.length < 3) continue;
-    L.polygon(p.polygon, {color:"#0b6a3b", weight:2, fillOpacity:0.04, interactive:true})
+    L.polygon(p.polygon, {color:"#0b6a3b", weight:2, fillOpacity:0.04, interactive:false})
       .bindTooltip(code, {permanent:true, direction:"center", className:"plot-lbl"})
-      .on("click", e=>{ if(MODE) return; L.DomEvent.stopPropagation(e); openPlotInfo(code); })
       .addTo(LAYER_PLOTS);
     // Icon "i" tại tâm lô → tap nhanh để mở bảng thống kê
     let cLat = 0, cLng = 0; for(const [a,b] of p.polygon){ cLat += a; cLng += b; }
