@@ -928,8 +928,9 @@ function renderSheet(){
   $("#shCode").textContent = t.ma_cay + (v.added ? " (cây thêm mới)" : "");
   $("#shSub").textContent = "Lô " + v.plot + " · Hàng " + t.row + " · Cột " + t.col + (s && s.moved ? " · đã dời vị trí" : "");
   $("#shTool").textContent = v.added ? "" : "Theo tool: " + (ST[t.tool]?.t || t.tool || "—") + (s ? " · Đã kiểm lúc " + s.at.slice(11,16) + (s.by ? " — " + s.by : "") : " · Chưa kiểm");
-  $("#stGrid").innerHTML = Object.entries(ST).map(([k, o])=>`<button type="button" data-st="${k}" aria-pressed="${s && s.st === k}">
-      <i style="background:${o.c};${k === "chet" ? "border:3px solid #000" : k === "khong_co" ? "border:2px dashed #000" : k === "khuyet" ? "border:2px dashed #212529" : ""}"></i>${o.t}</button>`).join("");
+  const ST_KEY = {song:"1", trong_dam:"2", khuyet:"3", khong_co:"4", benh_nhe:"Q", benh_vua:"W", benh_nang:"E", chet:"R"};
+  $("#stGrid").innerHTML = Object.entries(ST).map(([k, o])=>`<button type="button" data-st="${k}" aria-pressed="${s && s.st === k}" title="Phím tắt: ${ST_KEY[k]||""}">
+      <i style="background:${o.c};${k === "chet" ? "border:3px solid #000" : k === "khong_co" ? "border:2px dashed #000" : k === "khuyet" ? "border:2px dashed #212529" : ""}"></i>${o.t}${ST_KEY[k]?` <kbd style="background:#0003;border-radius:3px;padding:0 4px;font-size:11px;margin-left:2px">${ST_KEY[k]}</kbd>`:""}</button>`).join("");
   $("#shNote").value = s?.note || "";
   $("#shClear").disabled = !s;
   const {prev, next} = neighbors(SEL);
@@ -1306,6 +1307,18 @@ function setStatus(st){
   if($("#autoNext").checked && nx && !v.added) selectTree(nx, true);
   else renderSheet();
 }
+// Phím tắt gán trạng thái khi sheet cây đang mở (và không focus vào input)
+const KEY_ST = {"1":"song", "2":"trong_dam", "3":"khuyet", "4":"khong_co", "q":"benh_nhe", "w":"benh_vua", "e":"benh_nang", "r":"chet"};
+document.addEventListener("keydown", e=>{
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = (e.target.tagName || "").toLowerCase();
+  if(tag === "input" || tag === "textarea" || tag === "select" || e.target.isContentEditable) return;
+  if($("#sheet").hidden || !SEL) return;
+  const st = KEY_ST[e.key.toLowerCase()];
+  if(!st) return;
+  e.preventDefault();
+  setStatus(st);
+});
 $("#stGrid").addEventListener("click", e=>{ const b = e.target.closest("button[data-st]"); if(b) setStatus(b.dataset.st); });
 $("#shNote").addEventListener("change", ()=>{ if(SURVEY[SEL]){ SURVEY[SEL].note = $("#shNote").value.trim(); saveSurvey(); } });
 $("#shClose").onclick = closeSheet;
