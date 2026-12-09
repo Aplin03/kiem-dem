@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#8e44ad">
+<title>Thu toạ độ rìa — NTBP</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<script src="leaflet/leaflet.js"></script>
+<style>
+  :root{ --accent:#8e44ad; --fg:#1f2a22; --muted:#5c6660; --line:#d5ddd8; --soft:#f3e5f5; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:Segoe UI,Roboto,system-ui,sans-serif;color:var(--fg);background:#fff;-webkit-tap-highlight-color:transparent;overflow:hidden}
+  body{display:flex;flex-direction:column}
+  button,input{font:inherit}
+  header{background:var(--accent);color:#fff;padding:8px 10px;padding-top:max(8px, env(safe-area-inset-top));display:flex;gap:8px;align-items:center}
+  header h1{font-size:15px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  header a,header button{background:#ffffff22;color:#fff;border:0;padding:6px 10px;border-radius:6px;font-size:13px;text-decoration:none;cursor:pointer;min-height:36px}
+  #mapWrap{position:relative;flex:1;min-height:0}
+  #map{position:absolute;inset:0;background:#e9efe9}
+  #saveBtn{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);z-index:600;background:var(--accent);color:#fff;border:0;border-radius:40px;padding:16px 26px;font-size:16px;font-weight:700;box-shadow:0 4px 14px #0007;min-width:190px;min-height:60px;cursor:pointer}
+  #saveBtn:disabled{opacity:.45;background:#999}
+  #gpsInfo{position:absolute;top:10px;left:10px;z-index:500;background:#fffe;color:var(--fg);border-radius:6px;padding:4px 10px;font-size:13px;box-shadow:0 2px 6px #0003}
+  #gpsInfo.bad{background:#fdecec;color:#8a1010}
+  #locBtn{position:absolute;top:10px;right:10px;z-index:500;width:44px;height:44px;border-radius:50%;background:#fff;color:var(--accent);border:1.5px solid var(--accent);font-size:20px;box-shadow:0 2px 8px #0004;cursor:pointer}
+  #listPanel{background:#fff;border-top:2px solid var(--accent);padding:10px 12px;padding-bottom:max(10px, env(safe-area-inset-bottom));max-height:48vh;overflow:auto;box-shadow:0 -4px 14px #0002}
+  #listPanel[hidden]{display:none}
+  .ep-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+  .ep-head b{color:var(--accent);font-size:15px}
+  .btns{display:flex;gap:6px;flex-wrap:wrap}
+  .btns button{background:var(--accent);color:#fff;border:0;padding:6px 10px;font-size:12px;border-radius:6px;cursor:pointer;min-height:32px}
+  .btns button.ghost{background:#fff;color:var(--accent);border:1.5px solid var(--accent)}
+  .btns button.danger{background:#fff;color:#b00;border:1.5px solid #b00}
+  .ep-item{display:grid;grid-template-columns:28px 1fr 90px 36px;gap:6px;align-items:center;padding:6px 4px;border-bottom:1px solid #eee;font-size:13px}
+  .ep-item:last-child{border-bottom:0}
+  .ep-item .idx{background:var(--accent);color:#fff;border-radius:50%;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:11px}
+  .ep-item .info{line-height:1.3}
+  .ep-item .info b{color:var(--accent)}
+  .ep-item .info small{color:var(--muted);font-size:11px;display:block}
+  .ep-item input{font-size:12px;padding:5px 7px;border:1px solid var(--line);border-radius:5px;width:100%;min-height:30px}
+  .ep-item button{background:#eee;color:#b00;border:0;padding:0;font-size:14px;border-radius:5px;min-height:30px;cursor:pointer}
+  .ep-pin{background:transparent !important;border:0 !important}
+  .ep-pin .dot{width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 2px 5px #0006}
+  .note{background:var(--soft);border:1px solid var(--accent);color:var(--fg);border-radius:6px;padding:8px 10px;font-size:12px;margin:8px 0;line-height:1.5}
+  #toast{position:fixed;left:50%;bottom:22%;transform:translateX(-50%);background:var(--accent);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9000;opacity:0;transition:opacity .2s;pointer-events:none;text-align:center;max-width:90vw}
+  #toast.show{opacity:1}
+  #toast.bad{background:#b00}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📍 Thu toạ độ rìa cây</h1>
+  <button id="listToggle">☰ Danh sách <span id="hdCount">0</span></button>
+  <a href="index.html">← Về app</a>
+</header>
+
+<div id="mapWrap">
+  <div id="map" role="application" aria-label="Bản đồ thu toạ độ"></div>
+  <div id="gpsInfo" aria-live="polite">GPS: đang tìm…</div>
+  <button id="locBtn" aria-label="Về vị trí của tôi" title="Về vị trí của tôi">◎</button>
+  <button id="saveBtn" disabled>📍 Lưu toạ độ tại đây</button>
+</div>
+
+<section id="listPanel" hidden>
+  <div class="ep-head">
+    <b><span id="epCount">0</span> điểm đã lưu</b>
+    <div class="btns">
+      <button class="ghost" id="exportBtn">⬇ Tải CSV</button>
+      <button class="ghost" id="shareBtn">↗ Chia sẻ</button>
+      <button class="danger" id="wipeBtn">🗑 Xoá hết</button>
+    </div>
+  </div>
+  <div class="note">
+    <b>Label gợi ý</b> để dễ nối line ở bước sau:<br>
+    <code>H1-đầu</code>, <code>H1-cuối</code> (hàng 1) · <code>C1-đầu</code>, <code>C1-cuối</code> (cột 1)<br>
+    Hoặc dùng chữ số cột trực tiếp: <code>H1C1</code>, <code>H1C36</code> (đầu/cuối hàng 1)
+  </div>
+  <div id="epList"></div>
+</section>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => (s==null?"":String(s)).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let MAP, LAYER_PINS, GPS_DOT, GPS_ACC;
+let POINTS = [];   // [{id, lat, lng, acc, at, label}]
+let lastGps = null, follow = true;
+
+// IndexedDB chung với app chính (store kv, key "edge_points")
+function idb(){
+  return new Promise((res, rej)=>{
+    const r = indexedDB.open("kiemdem", 2);
+    r.onupgradeneeded = e => {
+      const db = r.result;
+      if(e.oldVersion < 1) db.createObjectStore("kv");
+      if(e.oldVersion < 2){
+        const s = db.createObjectStore("photos", {keyPath:"key"});
+        s.createIndex("by_ma_cay", "ma_cay", {unique:false});
+      }
+    };
+    r.onsuccess = ()=>res(r.result);
+    r.onerror = ()=>rej(r.error);
+  });
+}
+async function dbGet(k){ try{ const db = await idb(); return await new Promise(r=>{ const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = ()=>r(q.result); q.onerror = ()=>r(null); }); }catch{ return null; } }
+async function dbSet(k, v){ const db = await idb(); return new Promise((res, rej)=>{ const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(v, k); tx.oncomplete = res; tx.onerror = ()=>rej(tx.error); }); }
+
+function toast(msg, bad){ const t = $("#toast"); t.textContent = msg; t.className = "show" + (bad?" bad":""); clearTimeout(toast._t); toast._t = setTimeout(()=>t.className = "", 2200); }
+function nowIso(){ const d = new Date(), p = n => String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"T"+p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds())+"+07:00"; }
+function newId(){ const d = new Date(), p = n => String(n).padStart(2,"0"); return "ep_" + d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"_"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())+"_"+Math.random().toString(36).slice(2,5); }
+
+function initMap(){
+  MAP = L.map("map", {preferCanvas:true, zoomControl:false, maxZoom:22, attributionControl:true});
+  MAP.attributionControl.setPrefix(false);
+  MAP.setView([12.04, 106.862], 17);
+  L.control.zoom({position:"bottomright"}).addTo(MAP);
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:22, maxNativeZoom:19, attribution:"Ảnh © Esri"}).addTo(MAP);
+  LAYER_PINS = L.layerGroup().addTo(MAP);
+  MAP.on("dragstart", ()=>{ follow = false; $("#locBtn").style.borderColor = "var(--line)"; });
+}
+
+function startGps(){
+  if(!navigator.geolocation){ $("#gpsInfo").textContent = "Máy không có GPS"; $("#gpsInfo").classList.add("bad"); return; }
+  navigator.geolocation.watchPosition(pos=>{
+    const {latitude:lat, longitude:lng, accuracy} = pos.coords;
+    lastGps = {lat, lng, acc:accuracy};
+    $("#gpsInfo").textContent = "GPS ±" + Math.round(accuracy) + "m";
+    $("#gpsInfo").classList.toggle("bad", accuracy > 10);
+    $("#saveBtn").disabled = false;
+    if(!GPS_DOT){
+      GPS_DOT = L.circleMarker([lat,lng], {radius:8, color:"#fff", weight:3, fillColor:"#1c7ed6", fillOpacity:1, interactive:false}).addTo(MAP);
+      GPS_ACC = L.circle([lat,lng], {radius:accuracy, color:"#1c7ed6", weight:1, fillOpacity:0.1, interactive:false}).addTo(MAP);
+      MAP.setView([lat,lng], 20);
+    } else {
+      GPS_DOT.setLatLng([lat,lng]);
+      GPS_ACC.setLatLng([lat,lng]).setRadius(accuracy);
+      if(follow) MAP.setView([lat,lng], MAP.getZoom(), {animate:true});
+    }
+  }, err=>{ $("#gpsInfo").textContent = "GPS lỗi: " + err.message; $("#gpsInfo").classList.add("bad"); }, {enableHighAccuracy:true, maximumAge:1000, timeout:15000});
+}
+
+function renderPins(){
+  LAYER_PINS.clearLayers();
+  for(let i=0; i<POINTS.length; i++){
+    const p = POINTS[i];
+    const icon = L.divIcon({className:"ep-pin", html:`<div class="dot">${i+1}</div>`, iconSize:[24,24], iconAnchor:[12,12]});
+    L.marker([p.lat, p.lng], {icon}).bindTooltip("P" + String(i+1).padStart(3,"0") + (p.label?" ("+esc(p.label)+")":""), {direction:"top"}).addTo(LAYER_PINS);
+  }
+}
+function renderList(){
+  $("#epCount").textContent = POINTS.length;
+  $("#hdCount").textContent = POINTS.length;
+  if(!POINTS.length){ $("#epList").innerHTML = '<div style="color:var(--muted);padding:12px;font-size:12px;text-align:center">Chưa có điểm. Đứng cạnh cây rìa rồi bấm nút tím to bên dưới.</div>'; return; }
+  $("#epList").innerHTML = POINTS.map((p, i)=>{
+    const code = "P" + String(i+1).padStart(3,"0");
+    return `<div class="ep-item" data-i="${i}">
+      <span class="idx">${i+1}</span>
+      <div class="info"><b>${code}</b><small>${p.lat.toFixed(6)}, ${p.lng.toFixed(6)} · ±${Math.round(p.acc)}m</small></div>
+      <input type="text" data-lbl="${i}" placeholder="label..." value="${esc(p.label||"")}">
+      <button data-del="${i}" aria-label="Xoá ${code}">✕</button>
+    </div>`;
+  }).join("");
+  $("#epList").querySelectorAll("input[data-lbl]").forEach(inp => inp.onchange = async e=>{
+    POINTS[+e.target.dataset.lbl].label = e.target.value.trim();
+    await save(); renderPins();
+  });
+  $("#epList").querySelectorAll("button[data-del]").forEach(b => b.onclick = async ()=>{
+    const i = +b.dataset.del;
+    if(!confirm("Xoá P" + String(i+1).padStart(3,"0") + "?")) return;
+    POINTS.splice(i, 1);
+    await save(); renderPins(); renderList();
+  });
+}
+async function save(){ await dbSet("edge_points", POINTS); }
+
+async function onSave(){
+  if(!lastGps){ toast("Chưa có GPS", true); return; }
+  POINTS.push({id: newId(), lat: lastGps.lat, lng: lastGps.lng, acc: lastGps.acc, at: nowIso(), label:""});
+  await save();
+  renderPins();
+  if(!$("#listPanel").hidden) renderList();
+  else { $("#hdCount").textContent = POINTS.length; $("#epCount").textContent = POINTS.length; }
+  const code = "P" + String(POINTS.length).padStart(3,"0");
+  toast("✓ " + code + " · ±" + Math.round(lastGps.acc) + "m");
+  if(navigator.vibrate) navigator.vibrate(30);
+}
+
+function buildCsv(){
+  const head = "p_code,lat,lng,accuracy_m,at,label\n";
+  const rows = POINTS.map((p, i)=>{
+    const code = "P" + String(i+1).padStart(3,"0");
+    const esc1 = v => { const s = v==null?"":String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s; };
+    return [code, p.lat.toFixed(7), p.lng.toFixed(7), p.acc.toFixed(1), p.at, p.label||""].map(esc1).join(",");
+  });
+  return "﻿" + head + rows.join("\n") + "\n";
+}
+async function exportCsv(share){
+  if(!POINTS.length){ toast("Chưa có điểm", true); return; }
+  const d = new Date(), p = n => String(n).padStart(2,"0");
+  const name = "edge_points_" + d.getFullYear()+p(d.getMonth()+1)+p(d.getDate()) + ".csv";
+  const file = new File([buildCsv()], name, {type:"text/csv"});
+  if(share){
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      try{ await navigator.share({files:[file], title:name}); }catch(e){ if(e.name!=="AbortError") toast("Không share được: " + e.message, true); }
+    } else { toast("Máy không hỗ trợ chia sẻ file", true); }
+  } else {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+    toast("Đã tải " + name);
+  }
+}
+async function wipeAll(){
+  if(!POINTS.length) return;
+  if(!confirm("Xoá TẤT CẢ " + POINTS.length + " điểm?")) return;
+  POINTS = []; await save(); renderPins(); renderList(); toast("Đã xoá hết");
+}
+
+$("#saveBtn").onclick = onSave;
+$("#listToggle").onclick = ()=>{ $("#listPanel").hidden = !$("#listPanel").hidden; if(!$("#listPanel").hidden) renderList(); setTimeout(()=>MAP.invalidateSize(), 100); };
+$("#exportBtn").onclick = ()=>exportCsv(false);
+$("#shareBtn").onclick = ()=>exportCsv(true);
+$("#wipeBtn").onclick = wipeAll;
+$("#locBtn").onclick = ()=>{ if(lastGps){ follow = true; $("#locBtn").style.borderColor = "var(--accent)"; MAP.setView([lastGps.lat, lastGps.lng], Math.max(MAP.getZoom(), 20), {animate:true}); } };
+
+(async ()=>{
+  initMap();
+  if("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(()=>{});
+  POINTS = await dbGet("edge_points") || [];
+  renderPins(); renderList();
+  startGps();
+  if(POINTS.length) MAP.fitBounds(POINTS.map(p=>[p.lat,p.lng]), {padding:[40,40], maxZoom:20});
+})();
+</script>
+</body>
+</html>
