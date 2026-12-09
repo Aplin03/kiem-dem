@@ -62,6 +62,19 @@
   /* Điểm tham chiếu: cây đã xác định thật */
   .ref-mk{background:transparent !important;border:0 !important}
   .ref-mk .dot{width:22px;height:22px;border-radius:50%;background:#8e44ad;border:2.5px solid #fff;box-shadow:0 2px 5px #0006;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  /* Điểm GPS rìa + line nối */
+  .ep-pin{background:transparent !important;border:0 !important}
+  .ep-pin .dot{width:22px;height:22px;border-radius:50%;background:#8e44ad;border:2.5px solid #fff;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 5px #0006;cursor:pointer}
+  .ep-pin.sel .dot{background:#f39c12;transform:scale(1.2);border-color:#fff}
+  .ep-pin.row-sel .dot{background:#c0392b;transform:scale(1.2)}
+  .ep-pin.col-sel .dot{background:#1c7ed6;transform:scale(1.2)}
+  .line-item{display:flex;align-items:center;gap:6px;padding:4px 7px;border-bottom:1px solid #eee}
+  .line-item:last-child{border-bottom:0}
+  .line-item .tag{color:#fff;border-radius:4px;padding:1px 6px;font-weight:700;font-size:11px;flex:0 0 auto}
+  .line-item .tag.row{background:#c0392b}
+  .line-item .tag.col{background:#1c7ed6}
+  .line-item .pts{flex:1;color:var(--muted);font-size:11px;line-height:1.3}
+  .line-item button{background:#eee;color:#b00;border:0;padding:2px 7px;font-size:11px;border-radius:4px;min-height:24px}
   .ref-mk .dot.a{background:#c0392b}  /* P1 gốc đỏ nổi */
   .ref-list{max-height:140px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;background:#fff;margin-top:4px}
   .ref-item{display:flex;align-items:center;gap:6px;padding:4px 7px;font-size:12px;border-bottom:1px solid #eee}
@@ -93,6 +106,37 @@
     <span>Tổng: <b id="totalPlots">0</b> lô · giữ <b id="totalKept">0</b>/<b id="totalTrees">0</b> cây</span>
     <button class="ghost" id="btnClearAll" style="padding:2px 10px;font-size:12px;background:#fff;min-height:28px">Xoá hết</button>
   </div>
+
+  <div class="sect-title">2b. Từ toạ độ rìa GPS (nhận file <code>edge_points.csv</code>)</div>
+  <div id="edgeSummary" style="font-size:12px;color:var(--muted);margin:3px 0">Chưa có điểm GPS. Tải file edge_points.csv từ app Thu toạ độ ở mục 1.</div>
+  <div class="row cols2">
+    <button class="ghost" id="btnDrawRow" style="color:#c0392b;border-color:#c0392b" disabled>🖊 Vẽ HÀNG</button>
+    <button class="ghost" id="btnDrawCol" style="color:#1c7ed6;border-color:#1c7ed6" disabled>🖊 Vẽ CỘT</button>
+  </div>
+  <div id="drawStatus" style="font-size:12px;color:var(--muted);margin:3px 0"></div>
+  <div class="row">
+    <button class="ghost" id="btnFinishLine" disabled>✓ Hoàn tất line</button>
+    <button class="ghost" id="btnCancelLine" disabled>Huỷ chọn</button>
+  </div>
+  <div id="lineList" style="margin-top:4px;max-height:140px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:12px"></div>
+  <div class="row cols2" style="margin-top:6px">
+    <button class="ghost" id="btnClearLines" disabled>🗑 Xoá hết line</button>
+    <button class="ghost" id="btnClearEdge" disabled>🗑 Xoá hết điểm</button>
+  </div>
+
+  <div class="sect-title">2c. Tạo cây từ giao điểm line</div>
+  <div class="row cols2">
+    <span><label>Mã lô</label><input id="epPlotCode" placeholder="VD: A11"></span>
+    <span><label>Cây trồng</label><select id="epCayTrong">
+      <option value="sau_rieng">Sầu riêng</option>
+      <option value="mit_ruot_do">Mít ruột đỏ</option>
+      <option value="mit_la_bang">Mít lá bàng</option>
+    </select></span>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnComputeTrees" disabled>📐 Tính giao điểm + tạo cây</button>
+  </div>
+  <div id="interInfo" style="font-size:12px;color:var(--muted);margin-top:4px"></div>
 
   <div class="sect-title">3. Thông số lô đang chọn</div>
   <div id="currentPlotName" style="font-size:13px;color:var(--muted);margin-top:4px">(chưa chọn lô nào)</div>
@@ -233,6 +277,11 @@ const EARTH_R = 6378137;
 
 let MAP, LAYER_POLYS, LAYER_GRIDS, LAYER_EDIT, LAYER_PREVIEW;
 let PLOTS = [];               // [{name, polygon:[[lat,lng],...]}]
+let EDGE_POINTS = [];         // [{p_code, lat, lng, acc, label}]
+let LINES = [];               // [{id, type:'row'|'col', number, pCodes:[]}]
+let LINE_DRAW = {mode:null, selected:[], nextRow:1, nextCol:1};
+let INTERSECTIONS = [];       // [{row, col, lat, lng}]
+let LAYER_EDGE, LAYER_LINES, LAYER_INTER;
 let RESULTS = {};             // {name: {spRow, spCol, rotation, plotCode, cayTrong, trees:[{ma_cay,row,col,lat,lng,deleted,orig}]}}
 let CUR = -1;                 // index into PLOTS
 let eraseMode = null;         // 'click' | 'box' | 'outside' | null
@@ -250,6 +299,9 @@ function initMap(){
   L.control.layers({"Vệ tinh":sat, "OSM":osm}, {}).addTo(MAP);
   LAYER_POLYS = L.layerGroup().addTo(MAP);
   LAYER_GRIDS = L.layerGroup().addTo(MAP);
+  LAYER_LINES = L.layerGroup().addTo(MAP);
+  LAYER_EDGE = L.layerGroup().addTo(MAP);
+  LAYER_INTER = L.layerGroup().addTo(MAP);
   LAYER_EDIT = L.layerGroup().addTo(MAP);
   LAYER_PREVIEW = L.layerGroup().addTo(MAP);
   setupBoxDrag();
@@ -481,6 +533,157 @@ function refCalibrate(){
   toast("Đã lấy: cột " + colDist.toFixed(2) + "m" + rowMsg + ", góc " + angle.toFixed(1) + "°");
 }
 
+// ---------- ĐIỂM GPS RÌA + VẼ LINE + GIAO ĐIỂM ----------
+function epRenderAll(){
+  LAYER_EDGE.clearLayers();
+  for(let i=0; i<EDGE_POINTS.length; i++){
+    const p = EDGE_POINTS[i];
+    const code = p.p_code || ("P" + String(i+1).padStart(3,"0"));
+    let cls = "ep-pin";
+    const selIdx = LINE_DRAW.selected.indexOf(code);
+    if(selIdx >= 0) cls += LINE_DRAW.mode === "row" ? " row-sel" : LINE_DRAW.mode === "col" ? " col-sel" : " sel";
+    const icon = L.divIcon({className:cls, html:`<div class="dot">${i+1}</div>`, iconSize:[22,22], iconAnchor:[11,11]});
+    const m = L.marker([p.lat, p.lng], {icon}).bindTooltip(code + (p.label?" · "+esc(p.label):""), {direction:"top"}).addTo(LAYER_EDGE);
+    m.on("click", e=>{ L.DomEvent.stopPropagation(e); epOnPointClick(code); });
+  }
+  LAYER_LINES.clearLayers();
+  for(const ln of LINES){
+    const pts = ln.pCodes.map(c => EDGE_POINTS.find(p => p.p_code === c)).filter(Boolean).map(p => [p.lat, p.lng]);
+    if(pts.length < 2) continue;
+    const color = ln.type === "row" ? "#c0392b" : "#1c7ed6";
+    L.polyline(pts, {color, weight:3, opacity:0.85, dashArray: ln.type === "row" ? null : "4 4"}).addTo(LAYER_LINES);
+  }
+  LAYER_INTER.clearLayers();
+  for(const it of INTERSECTIONS){
+    L.circleMarker([it.lat, it.lng], {radius:4, color:"#0b6a3b", fillColor:"#2ecc71", fillOpacity:0.9, weight:1.5}).bindTooltip("R" + it.row + "C" + it.col, {direction:"top"}).addTo(LAYER_INTER);
+  }
+}
+function epOnPointClick(code){
+  if(!LINE_DRAW.mode) return;
+  const i = LINE_DRAW.selected.indexOf(code);
+  if(i >= 0) LINE_DRAW.selected.splice(i, 1);
+  else LINE_DRAW.selected.push(code);
+  epUpdateUI(); epRenderAll();
+}
+function epStartDraw(mode){
+  if(LINE_DRAW.mode === mode){
+    // Toggle off
+    LINE_DRAW.mode = null; LINE_DRAW.selected = [];
+    epUpdateUI(); epRenderAll(); return;
+  }
+  LINE_DRAW.mode = mode;
+  LINE_DRAW.selected = [];
+  epUpdateUI(); epRenderAll();
+}
+function epFinishLine(){
+  if(!LINE_DRAW.mode || LINE_DRAW.selected.length < 2){ toast("Chọn ≥ 2 điểm trước", true); return; }
+  const num = LINE_DRAW.mode === "row" ? LINE_DRAW.nextRow++ : LINE_DRAW.nextCol++;
+  LINES.push({id: "ln_" + Date.now() + "_" + Math.random().toString(36).slice(2,5), type: LINE_DRAW.mode, number: num, pCodes: [...LINE_DRAW.selected]});
+  LINE_DRAW.selected = [];
+  toast((LINE_DRAW.mode === "row" ? "Hàng" : "Cột") + " " + num + " · " + LINES[LINES.length-1].pCodes.length + " điểm");
+  epUpdateUI(); epRenderAll(); epRenderLineList();
+}
+function epCancelSel(){ LINE_DRAW.selected = []; epUpdateUI(); epRenderAll(); }
+function epClearLines(){ if(!LINES.length) return; if(!confirm("Xoá hết " + LINES.length + " line?")) return; LINES = []; LINE_DRAW = {mode:null, selected:[], nextRow:1, nextCol:1}; INTERSECTIONS = []; epUpdateUI(); epRenderAll(); epRenderLineList(); }
+function epClearEdge(){
+  if(!EDGE_POINTS.length) return;
+  if(!confirm("Xoá hết " + EDGE_POINTS.length + " điểm GPS + " + LINES.length + " line?")) return;
+  EDGE_POINTS = []; LINES = []; LINE_DRAW = {mode:null, selected:[], nextRow:1, nextCol:1}; INTERSECTIONS = [];
+  epUpdateUI(); epRenderAll(); epRenderLineList();
+}
+function epUpdateUI(){
+  const hasPts = EDGE_POINTS.length > 0, hasLines = LINES.length > 0;
+  $("#edgeSummary").innerHTML = hasPts ? `<b style="color:#8e44ad">${EDGE_POINTS.length}</b> điểm GPS · ${LINES.filter(l=>l.type==="row").length} hàng · ${LINES.filter(l=>l.type==="col").length} cột` : "Chưa có điểm GPS. Tải file edge_points.csv từ app Thu toạ độ ở mục 1.";
+  $("#btnDrawRow").disabled = !hasPts;
+  $("#btnDrawCol").disabled = !hasPts;
+  $("#btnDrawRow").classList.toggle("active", LINE_DRAW.mode === "row");
+  $("#btnDrawCol").classList.toggle("active", LINE_DRAW.mode === "col");
+  $("#btnFinishLine").disabled = !LINE_DRAW.mode || LINE_DRAW.selected.length < 2;
+  $("#btnCancelLine").disabled = !LINE_DRAW.selected.length;
+  $("#btnClearLines").disabled = !hasLines;
+  $("#btnClearEdge").disabled = !hasPts;
+  $("#btnComputeTrees").disabled = !(LINES.filter(l=>l.type==="row").length && LINES.filter(l=>l.type==="col").length);
+  const next = LINE_DRAW.mode === "row" ? "Hàng " + LINE_DRAW.nextRow : LINE_DRAW.mode === "col" ? "Cột " + LINE_DRAW.nextCol : "";
+  $("#drawStatus").textContent = LINE_DRAW.mode ? `Vẽ ${next}: click pin → chọn (${LINE_DRAW.selected.length} điểm). Khi xong bấm "Hoàn tất line".` : "";
+}
+function epRenderLineList(){
+  const el = $("#lineList");
+  if(!LINES.length){ el.innerHTML = '<div style="padding:8px;color:var(--muted);text-align:center">Chưa có line.</div>'; return; }
+  el.innerHTML = LINES.map(l => `<div class="line-item">
+    <span class="tag ${l.type}">${l.type==="row"?"H":"C"}${l.number}</span>
+    <span class="pts">${l.pCodes.join(" → ")}</span>
+    <button data-id="${l.id}" title="Xoá line">✕</button>
+  </div>`).join("");
+  el.querySelectorAll("button[data-id]").forEach(b => b.onclick = ()=>{
+    LINES = LINES.filter(l => l.id !== b.dataset.id);
+    INTERSECTIONS = [];
+    epUpdateUI(); epRenderAll(); epRenderLineList();
+  });
+}
+// Fit 1 line qua ≥2 điểm bằng PCA → trả về {origin:{x,y}, dir:{x,y}} trong hệ chiếu
+function fitLineXY(pts){
+  const n = pts.length;
+  let mx = 0, my = 0;
+  for(const p of pts){ mx += p.x; my += p.y; }
+  mx /= n; my /= n;
+  let sxx = 0, syy = 0, sxy = 0;
+  for(const p of pts){ const dx = p.x - mx, dy = p.y - my; sxx += dx*dx; syy += dy*dy; sxy += dx*dy; }
+  const theta = 0.5 * Math.atan2(2*sxy, sxx - syy);
+  return {origin:{x:mx, y:my}, dir:{x:Math.cos(theta), y:Math.sin(theta)}};
+}
+// Giao điểm 2 line vô hạn (mỗi line = origin + t*dir)
+function intersectLines(L1, L2){
+  const denom = L1.dir.x * L2.dir.y - L1.dir.y * L2.dir.x;
+  if(Math.abs(denom) < 1e-10) return null;   // song song
+  const dx = L2.origin.x - L1.origin.x, dy = L2.origin.y - L1.origin.y;
+  const t = (dx * L2.dir.y - dy * L2.dir.x) / denom;
+  return {x: L1.origin.x + t * L1.dir.x, y: L1.origin.y + t * L1.dir.y};
+}
+function epComputeTrees(){
+  const rowLines = LINES.filter(l => l.type === "row"), colLines = LINES.filter(l => l.type === "col");
+  if(!rowLines.length || !colLines.length){ toast("Cần ít nhất 1 hàng + 1 cột", true); return; }
+  const plotCode = $("#epPlotCode").value.trim() || "LO_MOI";
+  const cay = $("#epCayTrong").value;
+  // Chiếu toàn bộ sang hệ mét quanh centroid
+  let cLat = 0, cLng = 0;
+  for(const p of EDGE_POINTS){ cLat += p.lat; cLng += p.lng; }
+  cLat /= EDGE_POINTS.length; cLng /= EDGE_POINTS.length;
+  const {toM, fromM} = makeProj(cLat, cLng);
+  const ptXY = {};
+  for(const p of EDGE_POINTS){ const [x, y] = toM(p.lat, p.lng); ptXY[p.p_code] = {x, y}; }
+  // Fit các line
+  const rowFits = rowLines.map(l => ({num: l.number, fit: fitLineXY(l.pCodes.map(c => ptXY[c]).filter(Boolean))}));
+  const colFits = colLines.map(l => ({num: l.number, fit: fitLineXY(l.pCodes.map(c => ptXY[c]).filter(Boolean))}));
+  INTERSECTIONS = [];
+  for(const r of rowFits){
+    for(const c of colFits){
+      const pt = intersectLines(r.fit, c.fit);
+      if(!pt) continue;
+      const [lat, lng] = fromM(pt.x, pt.y);
+      INTERSECTIONS.push({row: r.num, col: c.num, lat, lng});
+    }
+  }
+  if(!INTERSECTIONS.length){ toast("Không tính được giao điểm (các line song song?)", true); return; }
+  // Tạo trees
+  const trees = INTERSECTIONS.map(it => ({
+    ma_cay: plotCode + "-R" + String(it.row).padStart(2,"0") + "C" + String(it.col).padStart(2,"0"),
+    row: it.row, col: it.col, lat: it.lat, lng: it.lng, deleted:false, locked:false
+  }));
+  // Polygon lô: convex hull của EDGE_POINTS (đơn giản - dùng tất cả các pin)
+  const polygon = EDGE_POINTS.map(p => [p.lat, p.lng]);
+  const existIdx = PLOTS.findIndex(pl => pl.name === plotCode);
+  if(existIdx < 0) PLOTS.push({name: plotCode, polygon});
+  else PLOTS[existIdx].polygon = polygon;
+  const sp = estimateSpacing(trees) || {spRow:8, spCol:8};
+  RESULTS[plotCode] = {spRow: sp.spRow, spCol: sp.spCol, rotation:0, plotCode, cayTrong:cay, trees, batches:1};
+  $("#interInfo").textContent = "✓ Lô " + plotCode + ": " + trees.length + " cây (" + rowFits.length + " hàng × " + colFits.length + " cột)";
+  renderPlotsMap(false); renderPlotList();
+  const i = PLOTS.findIndex(p => p.name === plotCode);
+  if(i >= 0) selectPlot(i);
+  epUpdateUI(); epRenderAll();
+  toast("Lô " + plotCode + ": tạo " + trees.length + " cây từ giao điểm");
+}
+
 // ---------- LOAD FILES ----------
 async function loadFiles(files){
   const report = {kml:0, plotsRows:0, treesRows:0, errors:[]};
@@ -502,7 +705,15 @@ async function loadFiles(files){
         }else if(header.includes("ma_cay")){
           treesCsvObjs = rowsToObjs(rows);
           report.treesRows += treesCsvObjs.length;
-        }else{ report.errors.push(f.name + ": không nhận dạng CSV (cần cột polygon_wkt hoặc ma_cay)"); }
+        }else if(header.includes("p_code") && header.includes("lat") && header.includes("lng")){
+          const objs = rowsToObjs(rows);
+          for(const r of objs){
+            const lat = +r.lat, lng = +r.lng;
+            if(!isFinite(lat) || !isFinite(lng)) continue;
+            EDGE_POINTS.push({p_code: r.p_code || ("P" + String(EDGE_POINTS.length+1).padStart(3,"0")), lat, lng, acc: +r.accuracy_m || 0, label: r.label || ""});
+          }
+          report.edgePoints = (report.edgePoints||0) + objs.length;
+        }else{ report.errors.push(f.name + ": không nhận dạng CSV (cần cột polygon_wkt / ma_cay / p_code)"); }
       }
     }catch(e){ report.errors.push(f.name + ": " + e.message); }
   }
@@ -542,6 +753,7 @@ async function loadFiles(files){
     }
   }
   const msg = [];
+  if(report.edgePoints) msg.push(report.edgePoints + " điểm GPS rìa");
   if(report.kml) msg.push(report.kml + " polygon từ KML");
   if(report.plotsRows) msg.push(report.plotsRows + " dòng plots");
   if(report.treesRows) msg.push(report.treesRows + " dòng trees");
@@ -549,6 +761,11 @@ async function loadFiles(files){
   if(report.errors.length) toast(report.errors.join(" | "), true);
   renderPlotsMap(true);
   renderPlotList();
+  epRenderAll(); epUpdateUI(); epRenderLineList();
+  if(EDGE_POINTS.length){
+    const edgeLatLngs = EDGE_POINTS.map(p => [p.lat, p.lng]);
+    MAP.fitBounds(L.latLngBounds(edgeLatLngs), {padding:[30,30], maxZoom:20});
+  }
   if(CUR >= 0 && !PLOTS[CUR]) CUR = -1;
 }
 function mergePlot(name, polygon, cay_trong){
@@ -1207,6 +1424,16 @@ function initUI(){
   // Edit polygon
   $("#btnEditPoly").onclick = ()=>{ if(EDIT) editClose(true); else editOpen(); };
   $("#btnResetPoly").onclick = editReset;
+
+  // Điểm GPS rìa + vẽ line
+  $("#btnDrawRow").onclick = ()=> epStartDraw("row");
+  $("#btnDrawCol").onclick = ()=> epStartDraw("col");
+  $("#btnFinishLine").onclick = epFinishLine;
+  $("#btnCancelLine").onclick = epCancelSel;
+  $("#btnClearLines").onclick = epClearLines;
+  $("#btnClearEdge").onclick = epClearEdge;
+  $("#btnComputeTrees").onclick = epComputeTrees;
+  epUpdateUI(); epRenderLineList();
 
   // Điểm tham chiếu
   $("#btnAddRef").onclick = refToggleAdd;
