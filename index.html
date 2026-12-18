@@ -559,16 +559,30 @@ async function openFiles(files){
     FACILITIES = list;
   }
   const d = {plots:{}, trees:{}, source: names.join(" + "), loadedAt: nowIso()};
-  let bad = 0, loadedSurvey = 0, loadedAdded = 0;
+  let bad = 0, loadedSurvey = 0, loadedAdded = 0, dupTrees = 0;
   const newSurvey = {}, newAdded = [];
+  const seenMa = new Map();  // ma_cay → {bucket:'trees'|'added', idx} để ghi đè khi trùng
+  const normMa = s => String(s||"").trim().replace(/\s*-\s*/g, "-");   // "B17-R28C20 - b2" → "B17-R28C20-b2"
   for(const r of trees){
     const code = r.plot_code || r.plot, row = +r.row, col = +r.col, lat = +r.lat, lng = +r.lng;
-    if(!code || !r.ma_cay || isNaN(lat) || isNaN(lng)){ bad++; continue; }
-    const tree = {ma_cay:r.ma_cay, row, col, lat, lng, cay_trong:r.cay_trong||"", giong:r.giong||"", ngay_trong:r.ngay_trong||"", tool:toolStatus(r)};
+    const ma = normMa(r.ma_cay);
+    if(!code || !ma || isNaN(lat) || isNaN(lng)){ bad++; continue; }
+    const tree = {ma_cay:ma, row, col, lat, lng, cay_trong:r.cay_trong||"", giong:r.giong||"", ngay_trong:r.ngay_trong||"", tool:toolStatus(r)};
     // Phân biệt cây thêm mới (file do app xuất): mã có dạng "<plot>-N\d+"
-    const isAdded = r.ma_cay.startsWith(code + "-N");
-    if(isAdded){ newAdded.push(tree); loadedAdded++; }
-    else { (d.trees[code] ||= []).push(tree); }
+    const isAdded = ma.startsWith(code + "-N");
+    // Dedup theo ma_cay: dòng sau ghi đè dòng trước (user có thể update toạ độ)
+    const prev = seenMa.get(ma);
+    if(prev){
+      dupTrees++;
+      if(prev.bucket === "trees"){ d.trees[prev.code][prev.idx] = tree; }
+      else { newAdded[prev.idx] = tree; }
+      continue;
+    }
+    if(isAdded){ newAdded.push(tree); seenMa.set(ma, {bucket:"added", idx:newAdded.length-1}); loadedAdded++; }
+    else {
+      (d.trees[code] ||= []).push(tree);
+      seenMa.set(ma, {bucket:"trees", code, idx:d.trees[code].length-1});
+    }
     if(!d.plots[code]) d.plots[code] = {cay_trong:r.cay_trong||"", polygon:[]};
     // Nếu file có cột kiểm đếm (trang_thai + da_kiem/ngay_kiem) → nạp vào SURVEY
     const st = (r.trang_thai||"").trim();
@@ -576,7 +590,7 @@ async function openFiles(files){
     if(ST[st] && (daKiem === "1" || daKiem === "true" || r.ngay_kiem || r.nguoi_kiem)){
       const ngay = (r.ngay_kiem||"").trim();
       const at = /^\d{4}-\d{2}-\d{2}$/.test(ngay) ? ngay + "T00:00" : nowIso();
-      newSurvey[r.ma_cay] = {st, note:(r.ghi_chu||"").trim(), at, by:(r.nguoi_kiem||"").trim()};
+      newSurvey[ma] = {st, note:(r.ghi_chu||"").trim(), at, by:(r.nguoi_kiem||"").trim()};
       // Nếu vị trí trong file khác lat/lng gốc của cây (khi tool xuất) thì coi như đã dời
       // Ở đây chấp nhận lat/lng trong file là vị trí hiện tại (không có cột lat_goc để so)
       loadedSurvey++;
@@ -596,7 +610,7 @@ async function openFiles(files){
   const n = Object.values(d.trees).reduce((s,a)=>s+a.length, 0) + newAdded.length;
   const facMsg = facs ? " · " + FACILITIES.length + " CSHT" : "";
   const kdMsg = loadedSurvey ? " · nạp " + loadedSurvey + " bản ghi kiểm đếm" + (loadedAdded ? " (trong đó " + loadedAdded + " cây thêm mới)" : "") : "";
-  toast("Đã mở " + Object.keys(d.trees).length + " lô · " + n.toLocaleString("vi-VN") + " cây" + facMsg + kdMsg + (bad ? " (" + bad + " dòng lỗi)" : ""));
+  toast("Đã mở " + Object.keys(d.trees).length + " lô · " + n.toLocaleString("vi-VN") + " cây" + facMsg + kdMsg + (dupTrees ? " · bỏ " + dupTrees + " ma_cay trùng" : "") + (bad ? " (" + bad + " dòng lỗi)" : ""));
   if(!plots) toast("Không có plots.csv — sẽ không vẽ ranh giới lô", true);
   buildMap(true);
 }
@@ -1769,6 +1783,19 @@ window.addEventListener("beforeunload", e=>{ if(dirty > 0 && Object.keys(SURVEY)
   initMap();
   if("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(()=>{});
   DATA = await dbGet("data"); SURVEY = await dbGet("survey") || {}; ADDED = await dbGet("added") || [];
+  // Khử trùng ma_cay cho dữ liệu cũ đã nạp trước (chuẩn hoá khoảng trắng + bỏ bản trùng, giữ bản cuối)
+  if(DATA && DATA.trees){
+    let removed = 0;
+    const normMa = s => String(s||"").trim().replace(/\s*-\s*/g, "-");
+    for(const code in DATA.trees){
+      const seen = new Map();
+      for(const t of DATA.trees[code]){ t.ma_cay = normMa(t.ma_cay); seen.set(t.ma_cay, t); }
+      const before = DATA.trees[code].length;
+      DATA.trees[code] = [...seen.values()].sort((a,b)=>a.row-b.row || a.col-b.col);
+      removed += before - DATA.trees[code].length;
+    }
+    if(removed){ await dbSet("data", DATA); setTimeout(()=>toast("Đã dọn " + removed + " ma_cay trùng từ dữ liệu cũ"), 800); }
+  }
   FACILITIES = await dbGet("facilities") || [];
   CUR = await dbGet("cur") || ""; lastExport = await dbGet("lastExport") || ""; dirty = await dbGet("dirty") || 0;
   const facOn = await dbGet("facLayer"); if(facOn === false) setFacLayer(false);
