@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vẽ lưới NTBP — thêm điểm, nối line, tính giao điểm, tạo cây</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+  :root { --brand:#0b6a3b; --accent:#ff6b00; --del:#b00020; --warn:#f0d089; --line:#ddd; --soft:#f0f8f3; --muted:#666; --fg:#222; --row:#c0392b; --col:#1c7ed6; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100vh;overflow:hidden;font-family:Segoe UI,system-ui,sans-serif;color:var(--fg)}
+  body{display:flex}
+  #side{width:380px;min-width:340px;max-width:44vw;padding:12px;overflow-y:auto;border-right:1px solid var(--line);background:#fafafa}
+  #map{flex:1;position:relative;cursor:default}
+  #map.crosshair{cursor:crosshair}
+  h2{margin:.3em 0;color:var(--brand);font-size:18px}
+  .sect-title{font-size:12px;color:var(--muted);margin-top:14px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
+  label{font-size:12px;color:var(--muted);display:block;margin-top:8px}
+  input,select,button{font-size:14px;padding:7px 9px;border-radius:6px;font-family:inherit}
+  input,select{border:1px solid var(--line);width:100%;background:#fff}
+  button{background:var(--brand);color:#fff;border:0;cursor:pointer;padding:8px 12px;min-height:38px}
+  button.ghost{background:#fff;color:var(--brand);border:1px solid var(--brand)}
+  button.active{background:var(--accent);color:#fff;border:1px solid var(--accent)}
+  button:disabled{opacity:.4;cursor:default}
+  .row{display:flex;gap:6px;align-items:center}
+  .row>*{flex:1}
+  .row.cols2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .row.cols3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+  .list{max-height:140px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:12px;margin-top:4px}
+  .list .empty{padding:8px;color:var(--muted);text-align:center}
+  .item{display:flex;align-items:center;gap:6px;padding:4px 7px;border-bottom:1px solid #eee}
+  .item:last-child{border-bottom:0}
+  .item .tag{color:#fff;border-radius:4px;padding:1px 6px;font-weight:700;font-size:11px;flex:0 0 auto}
+  .item .tag.row{background:var(--row)}
+  .item .tag.col{background:var(--col)}
+  .item .tag.pt{background:#333}
+  .item .pts{flex:1;color:var(--muted);font-size:11px;line-height:1.3}
+  .item button{background:#eee;color:#b00;border:0;padding:2px 7px;font-size:11px;border-radius:4px;min-height:24px}
+  .status-chip{background:var(--soft);border-left:3px solid var(--brand);padding:6px 9px;font-size:12px;border-radius:4px;margin:4px 0;line-height:1.4;min-height:30px}
+  .status-chip.row{border-left-color:var(--row);background:#fdecec}
+  .status-chip.col{border-left-color:var(--col);background:#e6f0fd}
+  .note{background:#fff6e5;border:1px solid var(--warn);border-radius:6px;padding:8px;font-size:12px;margin:8px 0;line-height:1.45}
+  .total{background:var(--brand);color:#fff;border-radius:6px;padding:8px 10px;font-size:13px;margin-top:8px}
+  .back-link{font-size:13px;color:var(--brand);text-decoration:none;padding:4px 0;display:inline-block}
+  .back-link:hover{text-decoration:underline}
+  /* Marker điểm */
+  .pt-mk{background:transparent !important;border:0 !important}
+  .pt-mk .dot{width:24px;height:24px;border-radius:50%;background:#8e44ad;border:2.5px solid #fff;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px #0007;cursor:move;transition:all .15s}
+  .pt-mk.pick1 .dot{background:#f39c12;transform:scale(1.25)}
+  .pt-mk.hover .dot{transform:scale(1.15)}
+  /* View modes: dim/small/hidden để check map */
+  body.view-dim .pt-mk .dot{opacity:.35}
+  body.view-dim .inter-mk .dot{opacity:.4}
+  body.view-dim .leaflet-interactive{opacity:.4}
+  body.view-small .pt-mk .dot{width:10px;height:10px;border-width:1.5px;font-size:0;color:transparent}
+  body.view-small .inter-mk .dot{width:6px;height:6px;border-width:1px}
+  body.view-small .leaflet-interactive{stroke-width:1 !important;opacity:.6}
+  body.view-hidden .pt-mk .dot,
+  body.view-hidden .inter-mk .dot{opacity:0;pointer-events:none}
+  body.view-hidden .leaflet-interactive{opacity:0;pointer-events:none}
+  /* Nút toggle view nổi trên map */
+  #viewToggle{position:absolute;top:10px;right:10px;z-index:650;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer;box-shadow:0 2px 6px #0004;min-height:36px;color:var(--fg)}
+  #viewToggle:hover{background:var(--soft)}
+  #viewToggle b{color:var(--brand)}
+  /* Giao điểm */
+  .inter-mk{background:transparent !important;border:0 !important}
+  .inter-mk .dot{width:14px;height:14px;border-radius:50%;background:#2ecc71;border:2.5px solid #0b6a3b;box-shadow:0 1px 3px #0006;cursor:move}
+  .inter-mk.manual .dot{background:#a855f7;border-color:#6b21a8}
+  #toast{position:fixed;left:50%;bottom:16%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:4000;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+  #toast.show{opacity:1}
+  #toast.bad{background:#b00}
+  .mode-banner{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--brand);color:#fff;padding:6px 14px;border-radius:20px;font-size:13px;z-index:600;display:none;box-shadow:0 2px 8px #0005}
+  .mode-banner.show{display:block}
+  .mode-banner.row{background:var(--row)}
+  .mode-banner.col{background:var(--col)}
+  .mode-banner.pt{background:#8e44ad}
+  .mode-banner.del{background:var(--del)}
+</style>
+</head>
+<body>
+
+<div id="side">
+  <h2>✏️ Vẽ lưới NTBP</h2>
+  <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Thêm điểm → nối 2 điểm thành hàng/cột → tính giao điểm → đánh số + tạo cây. Xuất <b>plots.csv + trees.csv</b> để Import vào app kiểm cây.</div>
+  <a href="sinh_luoi.html" class="back-link">← Về công cụ sinh lưới</a>
+
+  <div class="sect-title">1. Điểm (mốc đặt trên bản đồ)</div>
+  <div class="row cols2">
+    <button class="ghost" id="btnAddPt" style="color:#8e44ad;border-color:#8e44ad">➕ Thêm điểm</button>
+    <button class="ghost" id="btnDelPt" style="color:#b00020;border-color:#b00020" disabled>🗑 Xoá điểm</button>
+  </div>
+  <div id="ptStatus" class="status-chip" style="display:none"></div>
+  <div style="font-size:11px;color:var(--muted);margin:4px 0">Kéo điểm bất kỳ để chỉnh vị trí.</div>
+  <div class="row cols2" style="margin-top:4px">
+    <button class="ghost" id="btnImportEdge" style="font-size:12px">📥 Nhập edge_points.csv</button>
+    <button class="ghost" id="btnClearPts" disabled style="font-size:12px">🧹 Xoá hết điểm</button>
+  </div>
+  <input id="fileEdge" type="file" accept=".csv,.txt" hidden>
+  <div id="ptCount" style="font-size:12px;color:var(--muted);margin-top:4px">0 điểm</div>
+
+  <div class="sect-title">2. Nối line (chọn 2 điểm bất kỳ)</div>
+  <div class="row cols2">
+    <button class="ghost" id="btnConnRow" style="color:var(--row);border-color:var(--row)">🔗 Nối HÀNG</button>
+    <button class="ghost" id="btnConnCol" style="color:var(--col);border-color:var(--col)">🔗 Nối CỘT</button>
+  </div>
+  <div id="connStatus" class="status-chip" style="display:none"></div>
+  <div style="font-size:11px;color:var(--muted);margin:4px 0;line-height:1.4">Click điểm 1 → click điểm 2 → tạo line. Vẫn giữ chế độ để nối tiếp cặp khác. Bấm lại nút để thoát.</div>
+  <div id="lineList" class="list"></div>
+  <div class="row cols2" style="margin-top:6px">
+    <button class="ghost" id="btnClearLines" disabled>🗑 Xoá hết line</button>
+    <button class="ghost" id="btnDelLineMode" style="color:#b00020;border-color:#b00020" disabled>🗑 Xoá 1 line</button>
+  </div>
+
+  <div class="sect-title">3. Giao điểm = cây</div>
+  <div class="row">
+    <button id="btnCalcInter" disabled>📐 Tính giao điểm từ line</button>
+  </div>
+  <div id="interInfo" style="font-size:12px;color:var(--muted);margin:4px 0"></div>
+  <div class="row cols2">
+    <button class="ghost" id="btnAddInter" style="color:#2ecc71;border-color:#0b6a3b">➕ Thêm cây</button>
+    <button class="ghost" id="btnDelInter" style="color:#b00020;border-color:#b00020" disabled>🗑 Xoá cây</button>
+  </div>
+  <div style="font-size:11px;color:var(--muted);margin:4px 0;line-height:1.4">
+    Kéo <b style="color:#0b6a3b">●</b> để di chuyển. Vẽ thêm/bớt line → bấm lại "Tính giao điểm" (giao điểm cũ bị thay, điểm thủ công tím giữ).
+  </div>
+
+  <div class="sect-title">4. Đặt tên lô + tạo cây</div>
+  <div class="row cols2">
+    <span><label>Mã lô</label><input id="plotCode" placeholder="VD: A11"></span>
+    <span><label>Cây trồng</label><select id="cayTrong">
+      <option value="sau_rieng">Sầu riêng</option>
+      <option value="mit_ruot_do">Mít ruột đỏ</option>
+      <option value="mit_la_bang">Mít lá bàng</option>
+    </select></span>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnMakeTrees" disabled>✅ Đánh số + tạo lô</button>
+  </div>
+  <div id="makeInfo" style="font-size:12px;color:var(--muted);margin-top:4px"></div>
+
+  <div class="sect-title">5. Xuất file</div>
+  <div class="row cols2">
+    <button class="ghost" id="btnPlotsCsv" disabled>plots.csv</button>
+    <button class="ghost" id="btnTreesCsv" disabled>trees.csv</button>
+  </div>
+  <div class="row" style="margin-top:4px">
+    <button id="btnZipAll" disabled>📦 Gói .zip</button>
+  </div>
+  <div class="note">Trên điện thoại: mở <b>app kiểm cây</b> → <b>📂 Mở file</b> → chọn <b>plots.csv + trees.csv</b> (nếu có .zip thì giải nén trước).</div>
+</div>
+
+<div id="map">
+  <div id="modeBanner" class="mode-banner"></div>
+  <button id="viewToggle" title="Xoay vòng độ hiện của chấm (Đầy đủ → Mờ → Nhỏ → Ẩn)">👁 <b>Đầy đủ</b></button>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="leaflet/leaflet.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => (s==null?"":String(s)).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const EARTH_R = 6378137;
+
+let MAP, LAYER_PTS, LAYER_LINES, LAYER_INTER;
+let POINTS = [];       // [{id, lat, lng}]
+let LINES = [];        // [{id, type:'row'|'col', aId, bId}]
+let INTERSECTIONS = []; // [{id, lat, lng, rowLineId?, colLineId?, manual?}]
+let TREES = [];        // [{ma_cay, row, col, lat, lng, manual}]
+let POLYGON = [];      // [[lat,lng], ...]
+let PLOT_NAME = "";
+
+// MODES — exclusive
+let MODE = null;   // 'add_pt'|'del_pt'|'conn_row'|'conn_col'|'del_line'|'add_inter'|'del_inter'|null
+let FIRST_PICK = null;   // điểm đầu khi nối line
+
+function toast(msg, bad){
+  const t = $("#toast"); t.textContent = msg; t.className = "show" + (bad?" bad":"");
+  clearTimeout(toast._t); toast._t = setTimeout(()=>t.className="", 2400);
+}
+function uid(p){ return p + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2,6); }
+
+// ---------- MAP ----------
+function initMap(){
+  MAP = L.map("map", {preferCanvas:true, maxZoom:22}).setView([12.04, 106.862], 14);
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:22, maxNativeZoom:19, attribution:"Esri World Imagery"}).addTo(MAP);
+  LAYER_PTS = L.layerGroup().addTo(MAP);
+  LAYER_LINES = L.layerGroup().addTo(MAP);
+  LAYER_INTER = L.layerGroup().addTo(MAP);
+  MAP.on("click", onMapClick);
+}
+
+// ---------- GEOMETRY ----------
+function makeProj(refLat, refLng){
+  const cosL = Math.cos(refLat * Math.PI/180);
+  return {
+    toM: (lat, lng) => [(lng-refLng)*(Math.PI/180)*EARTH_R*cosL, (lat-refLat)*(Math.PI/180)*EARTH_R],
+    fromM: (x, y) => [refLat + (y/EARTH_R)*(180/Math.PI), refLng + (x/(EARTH_R*cosL))*(180/Math.PI)]
+  };
+}
+function intersect2Lines(L1, L2){
+  const d = L1.dir.x*L2.dir.y - L1.dir.y*L2.dir.x;
+  if(Math.abs(d) < 1e-10) return null;
+  const dx = L2.origin.x - L1.origin.x, dy = L2.origin.y - L1.origin.y;
+  const t = (dx*L2.dir.y - dy*L2.dir.x) / d;
+  return {x: L1.origin.x + t*L1.dir.x, y: L1.origin.y + t*L1.dir.y};
+}
+function clusterIndices(values){
+  if(!values.length) return [];
+  const sorted = values.map((v,i)=>({v, i})).sort((a,b)=>a.v-b.v);
+  const gaps = [];
+  for(let k=1; k<sorted.length; k++) gaps.push(sorted[k].v - sorted[k-1].v);
+  const gapSort = [...gaps].filter(g=>g>0.05).sort((a,b)=>a-b);
+  const medianGap = gapSort[Math.floor(gapSort.length/2)] || 1;
+  const threshold = Math.max(medianGap*0.5, 0.5);
+  let band = 1;
+  const result = new Array(values.length);
+  result[sorted[0].i] = band;
+  for(let k=1; k<sorted.length; k++){
+    if(sorted[k].v - sorted[k-1].v > threshold) band++;
+    result[sorted[k].i] = band;
+  }
+  return result;
+}
+function convexHullLatLng(pts){
+  if(pts.length < 3) return pts.map(p=>[p[0],p[1]]);
+  const a = pts.map(p=>({lat:p[0], lng:p[1]})).sort((p,q)=> p.lng-q.lng || p.lat-q.lat);
+  const cross = (O,A,B) => (A.lng-O.lng)*(B.lat-O.lat) - (A.lat-O.lat)*(B.lng-O.lng);
+  const lower = [];
+  for(const p of a){ while(lower.length>=2 && cross(lower[lower.length-2], lower[lower.length-1], p) <= 0) lower.pop(); lower.push(p); }
+  const upper = [];
+  for(let i=a.length-1; i>=0; i--){ const p = a[i]; while(upper.length>=2 && cross(upper[upper.length-2], upper[upper.length-1], p) <= 0) upper.pop(); upper.push(p); }
+  return lower.slice(0,-1).concat(upper.slice(0,-1)).map(p=>[p.lat, p.lng]);
+}
+
+// ---------- MODES ----------
+function setMode(m){
+  if(MODE === m) m = null;
+  MODE = m; FIRST_PICK = null;
+  // Banner
+  const b = $("#modeBanner");
+  b.className = "mode-banner";
+  if(m === "add_pt"){ b.classList.add("show","pt"); b.textContent = "Click bản đồ để thêm điểm"; }
+  else if(m === "del_pt"){ b.classList.add("show","del"); b.textContent = "Click điểm tím để xoá"; }
+  else if(m === "conn_row"){ b.classList.add("show","row"); b.textContent = "Chọn 2 điểm liên tiếp cùng HÀNG"; }
+  else if(m === "conn_col"){ b.classList.add("show","col"); b.textContent = "Chọn 2 điểm liên tiếp cùng CỘT"; }
+  else if(m === "del_line"){ b.classList.add("show","del"); b.textContent = "Click line để xoá"; }
+  else if(m === "add_inter"){ b.classList.add("show","pt"); b.textContent = "Click bản đồ để thêm cây thủ công"; b.style.background = "#2ecc71"; }
+  else if(m === "del_inter"){ b.classList.add("show","del"); b.textContent = "Click cây xanh để xoá"; }
+  $("#map").classList.toggle("crosshair", m === "add_pt" || m === "add_inter");
+  updateUI(); renderPts(); renderLines(); renderInter();
+}
+
+// ---------- POINTS ----------
+function addPointAt(lat, lng){
+  POINTS.push({id: uid("p"), lat, lng});
+  renderPts(); renderLineList(); updateUI();
+}
+function removePoint(id){
+  // Xoá luôn các line dính tới điểm này
+  const removedLines = LINES.filter(l => l.aId === id || l.bId === id);
+  LINES = LINES.filter(l => !(l.aId === id || l.bId === id));
+  POINTS = POINTS.filter(p => p.id !== id);
+  if(FIRST_PICK === id) FIRST_PICK = null;
+  if(removedLines.length){ INTERSECTIONS = INTERSECTIONS.filter(i => i.manual); }
+  renderPts(); renderLines(); renderInter(); renderLineList(); updateUI();
+}
+function pointIndex(id){ return POINTS.findIndex(p => p.id === id); }
+function renderPts(){
+  LAYER_PTS.clearLayers();
+  for(let i=0; i<POINTS.length; i++){
+    const p = POINTS[i];
+    const isPick = FIRST_PICK === p.id;
+    const icon = L.divIcon({className:"pt-mk"+(isPick?" pick1":""), html:`<div class="dot">${i+1}</div>`, iconSize:[24,24], iconAnchor:[12,12]});
+    const m = L.marker([p.lat, p.lng], {icon, draggable: MODE !== "add_pt" && MODE !== "add_inter", keyboard:false}).addTo(LAYER_PTS);
+    m.on("drag", e=>{
+      p.lat = e.latlng.lat; p.lng = e.latlng.lng;
+      renderLines();
+    });
+    m.on("click", e=>{
+      L.DomEvent.stopPropagation(e);
+      onPointClick(p.id);
+    });
+  }
+}
+function onPointClick(id){
+  if(MODE === "del_pt"){ removePoint(id); return; }
+  if(MODE === "conn_row" || MODE === "conn_col"){
+    if(!FIRST_PICK){ FIRST_PICK = id; renderPts(); updateUI(); return; }
+    if(FIRST_PICK === id){ FIRST_PICK = null; renderPts(); updateUI(); return; }
+    // Tạo line
+    const type = MODE === "conn_row" ? "row" : "col";
+    const exists = LINES.some(l => l.type === type && ((l.aId===FIRST_PICK && l.bId===id) || (l.aId===id && l.bId===FIRST_PICK)));
+    if(exists){ toast("Line này đã có", true); FIRST_PICK = null; renderPts(); updateUI(); return; }
+    LINES.push({id: uid("ln"), type, aId: FIRST_PICK, bId: id});
+    INTERSECTIONS = INTERSECTIONS.filter(i => i.manual);
+    const n = LINES.filter(l => l.type === type).length;
+    toast((type==="row"?"Hàng ":"Cột ") + n + " nối xong · tiếp tục cặp khác");
+    FIRST_PICK = null;
+    renderPts(); renderLines(); renderLineList(); updateUI();
+  }
+}
+
+// ---------- LINES ----------
+function renderLines(){
+  LAYER_LINES.clearLayers();
+  for(const l of LINES){
+    const a = POINTS.find(p=>p.id===l.aId), b = POINTS.find(p=>p.id===l.bId);
+    if(!a || !b) continue;
+    const color = l.type === "row" ? "#c0392b" : "#1c7ed6";
+    const pl = L.polyline([[a.lat,a.lng],[b.lat,b.lng]], {color, weight:3, opacity:0.9, dashArray: l.type==="col"?"6 4":null, interactive:true}).addTo(LAYER_LINES);
+    pl.on("click", e=>{
+      if(MODE !== "del_line") return;
+      L.DomEvent.stopPropagation(e);
+      LINES = LINES.filter(x => x.id !== l.id);
+      INTERSECTIONS = INTERSECTIONS.filter(i => i.manual);
+      renderLines(); renderLineList(); renderInter(); updateUI();
+    });
+  }
+}
+function renderLineList(){
+  const el = $("#lineList");
+  if(!LINES.length){ el.innerHTML = '<div class="empty">Chưa có line.</div>'; return; }
+  let rN = 0, cN = 0;
+  el.innerHTML = LINES.map(l => {
+    const n = l.type === "row" ? ++rN : ++cN;
+    const ai = pointIndex(l.aId) + 1, bi = pointIndex(l.bId) + 1;
+    return `<div class="item">
+      <span class="tag ${l.type}">${l.type==="row"?"H":"C"}${n}</span>
+      <span class="pts">điểm ${ai} ↔ điểm ${bi}</span>
+      <button data-id="${l.id}">✕</button>
+    </div>`;
+  }).join("");
+  el.querySelectorAll("button[data-id]").forEach(b => b.onclick = ()=>{
+    LINES = LINES.filter(l => l.id !== b.dataset.id);
+    INTERSECTIONS = INTERSECTIONS.filter(i => i.manual);
+    renderLines(); renderLineList(); renderInter(); updateUI();
+  });
+}
+
+// ---------- INTERSECTIONS ----------
+function renderInter(){
+  LAYER_INTER.clearLayers();
+  for(const it of INTERSECTIONS){
+    const icon = L.divIcon({className:"inter-mk"+(it.manual?" manual":""), html:'<div class="dot"></div>', iconSize:[14,14], iconAnchor:[7,7]});
+    const m = L.marker([it.lat, it.lng], {icon, draggable:true, keyboard:false}).addTo(LAYER_INTER);
+    m.on("drag", e=>{ it.lat = e.latlng.lat; it.lng = e.latlng.lng; });
+    m.on("click", e=>{
+      if(MODE !== "del_inter") return;
+      L.DomEvent.stopPropagation(e);
+      INTERSECTIONS = INTERSECTIONS.filter(x => x.id !== it.id);
+      renderInter(); updateUI();
+    });
+  }
+}
+function calcIntersections(){
+  const rL = LINES.filter(l => l.type === "row");
+  const cL = LINES.filter(l => l.type === "col");
+  if(!rL.length || !cL.length){ toast("Cần ≥ 1 hàng + 1 cột", true); return; }
+  let cLat = 0, cLng = 0, n = 0;
+  for(const p of POINTS){ cLat += p.lat; cLng += p.lng; n++; }
+  if(!n){ toast("Chưa có điểm", true); return; }
+  cLat /= n; cLng /= n;
+  const {toM, fromM} = makeProj(cLat, cLng);
+  const toFit = l => {
+    const a = POINTS.find(p=>p.id===l.aId), b = POINTS.find(p=>p.id===l.bId);
+    const [x1,y1] = toM(a.lat, a.lng), [x2,y2] = toM(b.lat, b.lng);
+    const dx = x2-x1, dy = y2-y1, L = Math.hypot(dx,dy) || 1;
+    return {id:l.id, origin:{x:x1, y:y1}, dir:{x:dx/L, y:dy/L}};
+  };
+  const rFits = rL.map(toFit), cFits = cL.map(toFit);
+  const kept = INTERSECTIONS.filter(i => i.manual);
+  INTERSECTIONS = [];
+  for(const r of rFits) for(const c of cFits){
+    const pt = intersect2Lines(r, c);
+    if(!pt) continue;
+    const [lat, lng] = fromM(pt.x, pt.y);
+    INTERSECTIONS.push({id: "i_"+r.id+"_"+c.id, lat, lng, rowLineId:r.id, colLineId:c.id});
+  }
+  INTERSECTIONS.push(...kept);
+  $("#interInfo").innerHTML = `✓ <b>${INTERSECTIONS.length}</b> giao điểm (${rFits.length} hàng × ${cFits.length} cột)${kept.length?`, giữ ${kept.length} thủ công`:""}. Kéo để chỉnh, hoặc Thêm/Xoá.`;
+  renderInter(); updateUI();
+  toast("Có " + INTERSECTIONS.length + " giao điểm");
+}
+
+// ---------- MAP CLICK ----------
+function onMapClick(e){
+  if(e.originalEvent && e.originalEvent.target.closest(".leaflet-marker-icon,.leaflet-interactive")) return;
+  if(MODE === "add_pt"){ addPointAt(e.latlng.lat, e.latlng.lng); }
+  else if(MODE === "add_inter"){
+    INTERSECTIONS.push({id: uid("im"), lat:e.latlng.lat, lng:e.latlng.lng, manual:true});
+    renderInter(); updateUI();
+  }
+}
+
+// ---------- MAKE TREES ----------
+function makeTrees(){
+  if(!INTERSECTIONS.length){ toast("Chưa có giao điểm", true); return; }
+  const code = $("#plotCode").value.trim();
+  if(!code){ toast("Nhập mã lô trước", true); return; }
+  const cay = $("#cayTrong").value;
+  const rL = LINES.filter(l => l.type === "row"), cL = LINES.filter(l => l.type === "col");
+  let cLat = 0, cLng = 0;
+  for(const it of INTERSECTIONS){ cLat += it.lat; cLng += it.lng; }
+  cLat /= INTERSECTIONS.length; cLng /= INTERSECTIONS.length;
+  const {toM} = makeProj(cLat, cLng);
+  let rdx=0, rdy=0;
+  for(const l of rL){
+    const a = POINTS.find(p=>p.id===l.aId), b = POINTS.find(p=>p.id===l.bId);
+    if(!a||!b) continue;
+    const [x1,y1] = toM(a.lat,a.lng), [x2,y2] = toM(b.lat,b.lng);
+    let dx = x2-x1, dy = y2-y1; const L = Math.hypot(dx,dy); if(L<1e-6) continue;
+    dx /= L; dy /= L; if(dx < 0){ dx = -dx; dy = -dy; }
+    rdx += dx; rdy += dy;
+  }
+  let rl = Math.hypot(rdx, rdy); if(rl < 1e-6){ rdx = 1; rdy = 0; rl = 1; } rdx /= rl; rdy /= rl;
+  let cdx=0, cdy=0;
+  for(const l of cL){
+    const a = POINTS.find(p=>p.id===l.aId), b = POINTS.find(p=>p.id===l.bId);
+    if(!a||!b) continue;
+    const [x1,y1] = toM(a.lat,a.lng), [x2,y2] = toM(b.lat,b.lng);
+    let dx = x2-x1, dy = y2-y1; const L = Math.hypot(dx,dy); if(L<1e-6) continue;
+    dx /= L; dy /= L; if(dy > 0){ dx = -dx; dy = -dy; }
+    cdx += dx; cdy += dy;
+  }
+  let cl = Math.hypot(cdx, cdy); if(cl < 1e-6){ cdx = rdy; cdy = -rdx; cl = 1; } cdx /= cl; cdy /= cl;
+  const pts = INTERSECTIONS.map(it => {
+    const [x,y] = toM(it.lat, it.lng);
+    return {it, rowCoord: x*cdx + y*cdy, colCoord: x*rdx + y*rdy};
+  });
+  const rowIdx = clusterIndices(pts.map(p=>p.rowCoord));
+  const colIdx = clusterIndices(pts.map(p=>p.colCoord));
+  TREES = pts.map((p,i)=>{
+    const row = rowIdx[i], col = colIdx[i];
+    const rr = String(row).padStart(2,"0"), cc = String(col).padStart(2,"0");
+    return {ma_cay: code+"-R"+rr+"C"+cc, row, col, lat:p.it.lat, lng:p.it.lng, manual: !!p.it.manual};
+  });
+  const seen = new Set();
+  for(const t of TREES){
+    let ma = t.ma_cay, k = 2;
+    while(seen.has(ma)){ ma = t.ma_cay + "-b" + k; k++; }
+    t.ma_cay = ma; seen.add(ma);
+  }
+  POLYGON = convexHullLatLng(TREES.map(t=>[t.lat,t.lng]));
+  PLOT_NAME = code;
+  let maxR=0, maxC=0; for(const t of TREES){ if(t.row>maxR)maxR=t.row; if(t.col>maxC)maxC=t.col; }
+  const nMan = TREES.filter(t=>t.manual).length;
+  $("#makeInfo").innerHTML = `✓ Lô <b>${code}</b>: <b>${TREES.length}</b> cây — <b>${maxR}</b> hàng × <b>${maxC}</b> cột${nMan?` (${nMan} thủ công)`:""}`;
+  updateUI();
+  toast("Đã tạo lô " + code + ": " + TREES.length + " cây");
+}
+
+// ---------- EXPORT ----------
+function todayStr(){ const d = new Date(), p = n=>String(n).padStart(2,"0"); return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate()); }
+function csvEsc(v){ const s = v==null?"":String(v); return /[",\r\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; }
+function toWkt(poly){ if(!poly.length) return ""; const f = poly[0], l = poly[poly.length-1]; const c = (f[0]===l[0]&&f[1]===l[1])?poly:[...poly,f]; return "POLYGON(("+c.map(([a,b])=>b+" "+a).join(", ")+"))"; }
+function buildPlotsCsv(){
+  const head = ["code","cay_trong","polygon_wkt"];
+  const row = [PLOT_NAME, $("#cayTrong").value, toWkt(POLYGON)].map(csvEsc).join(",");
+  return "﻿" + head.join(",") + "\r\n" + row + "\r\n";
+}
+function buildTreesCsv(){
+  const head = ["ma_cay","plot_code","cay_trong","row","col","lat","lng","giong","ngay_trong","trang_thai","ngay_kiem","nguoi_kiem","ghi_chu"];
+  const cay = $("#cayTrong").value;
+  const rows = TREES.map(t => [t.ma_cay, PLOT_NAME, cay, t.row, t.col, t.lat.toFixed(7), t.lng.toFixed(7),"","","","","",""].map(csvEsc).join(","));
+  return "﻿" + head.join(",") + "\r\n" + rows.join("\r\n") + "\r\n";
+}
+function downloadText(text, name, mime){
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type:mime||"text/plain"})); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+}
+function _crc32(buf){
+  let t = _crc32._t; if(!t){ t = _crc32._t = new Uint32Array(256);
+    for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c & 1 ? 0xedb88320 ^ (c>>>1) : c>>>1; t[n]=c; } }
+  let c = 0xffffffff; for(let i=0;i<buf.length;i++) c = t[(c^buf[i]) & 0xff] ^ (c>>>8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function buildZip(files){
+  const enc = new TextEncoder(), parts = [], cdParts = []; let off = 0, cdSz = 0;
+  for(const f of files){
+    const nm = enc.encode(f.name), d = f.data, crc = _crc32(d), sz = d.length;
+    const lfh = new DataView(new ArrayBuffer(30));
+    lfh.setUint32(0,0x04034b50,true); lfh.setUint16(4,20,true); lfh.setUint16(6,0x0800,true);
+    lfh.setUint32(14,crc,true); lfh.setUint32(18,sz,true); lfh.setUint32(22,sz,true); lfh.setUint16(26,nm.length,true);
+    parts.push(new Uint8Array(lfh.buffer), nm, d);
+    const cdr = new DataView(new ArrayBuffer(46));
+    cdr.setUint32(0,0x02014b50,true); cdr.setUint16(4,20,true); cdr.setUint16(6,20,true); cdr.setUint16(8,0x0800,true);
+    cdr.setUint32(16,crc,true); cdr.setUint32(20,sz,true); cdr.setUint32(24,sz,true);
+    cdr.setUint16(28,nm.length,true); cdr.setUint32(42,off,true);
+    cdParts.push(new Uint8Array(cdr.buffer), nm);
+    off += 30 + nm.length + sz; cdSz += 46 + nm.length;
+  }
+  const eocd = new DataView(new ArrayBuffer(22));
+  eocd.setUint32(0,0x06054b50,true); eocd.setUint16(8,files.length,true); eocd.setUint16(10,files.length,true);
+  eocd.setUint32(12,cdSz,true); eocd.setUint32(16,off,true);
+  return new Blob([...parts, ...cdParts, new Uint8Array(eocd.buffer)], {type:"application/zip"});
+}
+
+// ---------- IMPORT edge_points.csv ----------
+function parseCsv(text){
+  text = text.replace(/^﻿/, ""); const rows = [];
+  for(const line of text.split(/\r?\n/)){
+    if(!line.trim()) continue;
+    const out = []; let cur = "", q = false;
+    for(let i=0;i<line.length;i++){
+      const ch = line[i];
+      if(q){ if(ch==='"' && line[i+1]==='"'){ cur+='"'; i++; } else if(ch==='"') q=false; else cur+=ch; }
+      else if(ch==='"') q=true; else if(ch===','){ out.push(cur); cur=""; } else cur+=ch;
+    }
+    out.push(cur); rows.push(out.map(s=>s.trim()));
+  } return rows;
+}
+async function importEdge(file){
+  const text = await file.text();
+  const rows = parseCsv(text); if(!rows.length){ toast("CSV rỗng", true); return; }
+  const h = rows[0].map(x=>x.toLowerCase());
+  const iLat = h.indexOf("lat"), iLng = h.indexOf("lng");
+  if(iLat<0 || iLng<0){ toast("CSV cần cột lat, lng", true); return; }
+  let n = 0;
+  for(let r=1; r<rows.length; r++){
+    const lat = +rows[r][iLat], lng = +rows[r][iLng];
+    if(!isFinite(lat) || !isFinite(lng)) continue;
+    POINTS.push({id: uid("p"), lat, lng}); n++;
+  }
+  if(n){
+    const bb = L.latLngBounds(POINTS.map(p=>[p.lat,p.lng])); MAP.fitBounds(bb, {padding:[30,30], maxZoom:20});
+    renderPts(); updateUI(); toast("Đã nhập " + n + " điểm");
+  }else toast("Không có điểm hợp lệ", true);
+}
+
+// ---------- UPDATE UI ----------
+function updateUI(){
+  const nR = LINES.filter(l=>l.type==="row").length;
+  const nC = LINES.filter(l=>l.type==="col").length;
+  $("#ptCount").innerHTML = `<b>${POINTS.length}</b> điểm · <b style="color:#c0392b">${nR}</b> hàng · <b style="color:#1c7ed6">${nC}</b> cột · <b style="color:#0b6a3b">${INTERSECTIONS.length}</b> cây`;
+  $("#btnAddPt").classList.toggle("active", MODE === "add_pt");
+  $("#btnDelPt").classList.toggle("active", MODE === "del_pt");
+  $("#btnDelPt").disabled = !POINTS.length;
+  $("#btnClearPts").disabled = !POINTS.length;
+  $("#btnConnRow").classList.toggle("active", MODE === "conn_row");
+  $("#btnConnCol").classList.toggle("active", MODE === "conn_col");
+  $("#btnConnRow").disabled = POINTS.length < 2;
+  $("#btnConnCol").disabled = POINTS.length < 2;
+  $("#btnDelLineMode").classList.toggle("active", MODE === "del_line");
+  $("#btnDelLineMode").disabled = !LINES.length;
+  $("#btnClearLines").disabled = !LINES.length;
+  $("#btnCalcInter").disabled = !(nR && nC);
+  $("#btnAddInter").classList.toggle("active", MODE === "add_inter");
+  $("#btnDelInter").classList.toggle("active", MODE === "del_inter");
+  $("#btnDelInter").disabled = !INTERSECTIONS.length;
+  $("#btnMakeTrees").disabled = !INTERSECTIONS.length;
+  const canExport = TREES.length > 0;
+  $("#btnPlotsCsv").disabled = !canExport;
+  $("#btnTreesCsv").disabled = !canExport;
+  $("#btnZipAll").disabled = !canExport;
+  // Status chips
+  const pt = $("#ptStatus"), cn = $("#connStatus");
+  if(MODE === "add_pt"){ pt.style.display = "block"; pt.textContent = "Chế độ thêm: click bản đồ để tạo điểm (P" + (POINTS.length+1) + ")"; }
+  else if(MODE === "del_pt"){ pt.style.display = "block"; pt.textContent = "Chế độ xoá: click điểm cần bỏ"; }
+  else pt.style.display = "none";
+  if(MODE === "conn_row" || MODE === "conn_col"){
+    cn.style.display = "block";
+    cn.className = "status-chip " + (MODE === "conn_row" ? "row" : "col");
+    const type = MODE === "conn_row" ? "HÀNG" : "CỘT";
+    if(FIRST_PICK){
+      const i = pointIndex(FIRST_PICK) + 1;
+      cn.innerHTML = `Nối <b>${type}</b> · đã chọn <b>điểm ${i}</b> → click điểm kế để nối`;
+    }else{
+      cn.innerHTML = `Nối <b>${type}</b> · click điểm đầu`;
+    }
+  }else if(MODE === "del_line"){ cn.style.display = "block"; cn.className = "status-chip"; cn.textContent = "Click line cần xoá"; }
+  else cn.style.display = "none";
+}
+
+// ---------- WIRE ----------
+function init(){
+  initMap();
+  $("#btnAddPt").onclick = ()=> setMode("add_pt");
+  $("#btnDelPt").onclick = ()=> setMode("del_pt");
+  $("#btnClearPts").onclick = ()=>{
+    if(!POINTS.length) return;
+    if(!confirm("Xoá hết " + POINTS.length + " điểm + " + LINES.length + " line?")) return;
+    POINTS = []; LINES = []; INTERSECTIONS = INTERSECTIONS.filter(i => i.manual); FIRST_PICK = null;
+    renderPts(); renderLines(); renderLineList(); renderInter(); updateUI();
+  };
+  $("#btnConnRow").onclick = ()=> setMode("conn_row");
+  $("#btnConnCol").onclick = ()=> setMode("conn_col");
+  $("#btnDelLineMode").onclick = ()=> setMode("del_line");
+  $("#btnClearLines").onclick = ()=>{
+    if(!LINES.length) return;
+    if(!confirm("Xoá hết " + LINES.length + " line?")) return;
+    LINES = []; INTERSECTIONS = INTERSECTIONS.filter(i => i.manual);
+    renderLines(); renderLineList(); renderInter(); updateUI();
+  };
+  $("#btnCalcInter").onclick = calcIntersections;
+  $("#btnAddInter").onclick = ()=> setMode("add_inter");
+  $("#btnDelInter").onclick = ()=> setMode("del_inter");
+  $("#btnMakeTrees").onclick = makeTrees;
+  $("#btnImportEdge").onclick = ()=> $("#fileEdge").click();
+  $("#fileEdge").onchange = e=>{ if(e.target.files[0]) importEdge(e.target.files[0]); };
+  $("#btnPlotsCsv").onclick = ()=> downloadText(buildPlotsCsv(), "plots_"+todayStr()+".csv", "text/csv");
+  $("#btnTreesCsv").onclick = ()=> downloadText(buildTreesCsv(), "trees_"+todayStr()+".csv", "text/csv");
+  $("#btnZipAll").onclick = async ()=>{
+    const enc = new TextEncoder();
+    const blob = await buildZip([
+      {name:"plots.csv", data:enc.encode(buildPlotsCsv())},
+      {name:"trees.csv", data:enc.encode(buildTreesCsv())}
+    ]);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "ntbp_grid_"+todayStr()+".zip";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+    toast("Đã xuất .zip");
+  };
+  // View toggle: Đầy đủ → Mờ → Nhỏ → Ẩn → Đầy đủ
+  const VIEW_STATES = [
+    {cls:"", label:"Đầy đủ"},
+    {cls:"view-dim", label:"Mờ"},
+    {cls:"view-small", label:"Nhỏ"},
+    {cls:"view-hidden", label:"Ẩn"}
+  ];
+  let viewIdx = 0;
+  $("#viewToggle").onclick = ()=>{
+    viewIdx = (viewIdx + 1) % VIEW_STATES.length;
+    document.body.classList.remove("view-dim","view-small","view-hidden");
+    if(VIEW_STATES[viewIdx].cls) document.body.classList.add(VIEW_STATES[viewIdx].cls);
+    $("#viewToggle").innerHTML = "👁 <b>" + VIEW_STATES[viewIdx].label + "</b>";
+  };
+  document.addEventListener("keydown", e=>{
+    if(e.key === "Escape" && MODE){ setMode(null); return; }
+    if(e.key === "v" || e.key === "V"){ $("#viewToggle").click(); }
+  });
+  renderLineList(); updateUI();
+}
+init();
+</script>
+</body>
+</html>
