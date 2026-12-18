@@ -979,7 +979,11 @@ const DIR_LABEL = {lr:"→ Trái→Phải", rl:"← Phải→Trái", tb:"↓ Tr�
 let _ordCache = {};   // "plot|dir" → danh sách cây đã sắp xếp theo hướng
 function orderedList(plot){
   const key = plot + "|" + surveyDir;
-  if(!_ordCache[key]) _ordCache[key] = [...(DATA.trees[plot] || [])].sort(DIR_CMP[surveyDir]);
+  if(!_ordCache[key]){
+    // Gộp cả cây lưới gốc và cây thêm mới của lô → sort chung theo R/C để nav liên tiếp
+    const addedHere = ADDED.filter(a => a.plot === plot);
+    _ordCache[key] = [...(DATA.trees[plot] || []), ...addedHere].sort(DIR_CMP[surveyDir]);
+  }
   return _ordCache[key];
 }
 // Cây trước / kế tiếp theo hướng đang chọn (cây thêm mới không nằm trong thứ tự)
@@ -1489,9 +1493,10 @@ function onMapClick(e){
     ADDED.push(t);
     SURVEY[ma] = {st:"song", note:"", at: nowIso(), by: $("#nameIn").value.trim()};
     const m = L.circleMarker([t.lat, t.lng], {radius: radius(), ...styleOf(ma)});
-    m.on("click", ev=>{ L.DomEvent.stopPropagation(ev); onTreeTap(ma); });
+    m.on("click", ev=>{ L.DomEvent.stopPropagation(ev); onTreeTap(t.ma_cay); });   // dùng t.ma_cay động để sống sót qua đổi R/C
     m.addTo(LAYER_TREES); TIDX.set(ma, {t, plot, m, added:true});
-    saveSurvey(); setMode(""); selectTree(ma, false); updateProgress();
+    _ordCache = {};   // thêm cây mới → thứ tự nav cần tính lại
+    saveSurvey(); dbSet("added", ADDED); setMode(""); selectTree(ma, false); updateProgress();
     toast("Đã thêm cây " + ma + " — chọn tình trạng");
     return;
   }
